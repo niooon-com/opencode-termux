@@ -507,14 +507,22 @@ public final class ChatActivity extends AppCompatActivity {
                         }
                     }
 
-                    boolean looksFinished = idlePolls >= 2;
-                    if (!hasAssistantText && elapsed < 15000) {
-                        looksFinished = false;
-                    }
+                    boolean looksFinished = hasAssistantText && idlePolls >= 2;
+                    boolean timedOut = elapsed > MAX_REPLY_WAIT_MS;
 
-                    if (looksFinished || elapsed > MAX_REPLY_WAIT_MS) {
+                    if (looksFinished || timedOut) {
                         waitingForReply = false;
                         sendButton.setEnabled(stage == Stage.READY);
+                        if (timedOut && !hasAssistantText) {
+                            List<ChatMessage> list = new ArrayList<>(adapter.getMessages());
+                            if (!list.isEmpty() && list.get(list.size() - 1).pending) {
+                                list.remove(list.size() - 1);
+                            }
+                            list.add(ChatMessage.error(getString(R.string.chat_reply_timeout)));
+                            adapter.setMessages(list);
+                            updateEmptyState();
+                            scrollToBottom();
+                        }
                         if (error != null) {
                             toast(R.string.chat_reply_error_toast);
                         }

@@ -43,6 +43,7 @@
     <string name="chat_send_failed">Could not send the message: %1$s</string>
     <string name="chat_send_failed_toast">Send failed</string>
     <string name="chat_reply_error_toast">Some replies could not be loaded</string>
+    <string name="chat_reply_timeout">OpenCode is taking too long to reply. Check the Terminal logs and try again.</string>
     <string name="chat_script_missing">Missing bundled script: %1$s</string>
     <string name="chat_shell_failed">Could not start the Termux shell command.</string>
 
