@@ -45,11 +45,16 @@ jobs:
           TERMUX_SPLIT_APKS_FOR_DEBUG_BUILDS: "0"
         run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
 
+      - name: Package APK
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/*.apk "dist/opencode-termux-debug-${GITHUB_RUN_NUMBER}.apk"
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: opencode-termux-debug
-          path: app/build/outputs/apk/debug/*.apk
+          path: dist/*.apk
           if-no-files-found: error
 
       - name: Publish APK release
@@ -60,5 +65,5 @@ jobs:
           name: OpenCode Termux build ${{ github.run_number }}
           body: |
             Automated debug APK build from commit ${{ github.sha }}.
-          files: app/build/outputs/apk/debug/*.apk
+          files: dist/*.apk
           prerelease: true

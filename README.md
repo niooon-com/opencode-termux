@@ -33,7 +33,7 @@ Debug APKs are built by GitHub Actions on every push to `main` and published as 
 
 Requirements:
 
-- Android 9 (API 28) or newer, arm64 device recommended.
+- Android 5.0 (API 21) or newer; a 64-bit (arm64) device is recommended.
 - Around 2 GB of free storage for Debian + opencode.
 - Internet access during the initial installation.
 
@@ -46,7 +46,7 @@ Notes:
 - After installing opencode, authenticate a provider from the Terminal menu, for example:
 
   ```bash
-  proot-distro login debian -- bash -lc 'opencode auth login'
+  proot-distro login debian -- bash -lc 'export PATH="$HOME/.opencode/bin:$PATH"; opencode auth login'
   ```
 
 ## Building
