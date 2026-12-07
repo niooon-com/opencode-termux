@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:id="@+id/action_new_chat"
+        android:title="@string/chat_menu_new" />
+    <item
+        android:id="@+id/action_terminal"
+        android:title="@string/chat_menu_terminal" />
+    <item
+        android:id="@+id/action_about"
+        android:title="@string/chat_menu_about" />
+</menu>

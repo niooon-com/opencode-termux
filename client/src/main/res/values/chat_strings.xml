@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">OpenCode Termux</string>
+
+    <string name="chat_app_name">OpenCode</string>
+    <string name="chat_badge">OC</string>
+    <string name="chat_empty_title">Chat with OpenCode</string>
+    <string name="chat_empty_subtitle">Your AI coding agent, running locally inside Termux.</string>
+    <string name="chat_empty_default_model">Default model</string>
+    <string name="chat_empty_model">Model · %1$s</string>
+    <string name="chat_input_hint">Message OpenCode…</string>
+    <string name="chat_send">Send</string>
+    <string name="chat_share_target_label">Open with OpenCode</string>
+    <string name="chat_received_file">File received: %1$s</string>
+    <string name="chat_received_files">%1$d files received</string>
+
+    <string name="chat_status_starting">Termux · starting</string>
+    <string name="chat_status_setup">Setup required</string>
+    <string name="chat_status_installing">Installing OpenCode…</string>
+    <string name="chat_status_starting_server">Connecting…</string>
+    <string name="chat_status_connected">Connected · Termux</string>
+    <string name="chat_status_error">Error</string>
+    <string name="chat_status_waiting_termux">Waiting for Termux…</string>
+
+    <string name="chat_preparing_title">Preparing environment</string>
+    <string name="chat_preparing_body">Checking Termux and the local opencode installation.</string>
+    <string name="chat_checking_body">Checking the Termux environment for an existing opencode installation.</string>
+
+    <string name="chat_termux_title">Install Termux</string>
+    <string name="chat_termux_body">OpenCode runs inside the official Termux app. Install Termux first, then return to this screen.</string>
+    <string name="chat_termux_button">Download Termux</string>
+    <string name="chat_termux_hint">Install it from the GitHub release, then open Termux once. An existing Termux install is updated without losing data.</string>
+
+    <string name="chat_permission_title">Allow Termux commands</string>
+    <string name="chat_permission_body">This app needs permission to start commands inside Termux.</string>
+    <string name="chat_permission_button">Grant permission</string>
+    <string name="chat_permission_hint">Android will show a permission dialog requested by Termux.</string>
+    <string name="chat_permission_denied">Permission was not granted. OpenCode cannot start without it.</string>
+
+    <string name="chat_external_title">Enable external commands</string>
+    <string name="chat_external_body">Termux must allow commands from other apps. Open Termux and run this command once:\n\nmkdir -p ~/.termux &amp;&amp; echo &quot;allow-external-apps=true&quot; &gt;&gt; ~/.termux/termux.properties &amp;&amp; termux-reload-settings</string>
+    <string name="chat_external_button">Open Termux</string>
+    <string name="chat_external_hint">After running the command, return to this screen. Setup continues automatically.</string>
+
+    <string name="chat_install_title">Set up OpenCode</string>
+    <string name="chat_install_body">OpenCode will be installed inside Termux using the official installer. This only has to be done once.</string>
+    <string name="chat_install_button">Install OpenCode</string>
+    <string name="chat_install_hint">The latest opencode release is downloaded. Keep Termux running while installing.</string>
+
+    <string name="chat_installing_title">Installing OpenCode</string>
+    <string name="chat_installing_body">Downloading the Debian environment and the latest opencode. This can take several minutes and needs a stable internet connection.</string>
+    <string name="chat_installing_hint">Follow progress in the Termux notification. This screen updates when installation finishes.</string>
+
+    <string name="chat_install_running_title">Installation in progress</string>
+    <string name="chat_install_running_body">OpenCode is still being installed in Termux. Keep Termux running and check again in a moment.</string>
+    <string name="chat_install_running_hint">If the installation failed, open Termux to inspect the log, or retry the installation.</string>
+    <string name="chat_install_check_button">Check status</string>
+    <string name="chat_install_retry_button">Retry install</string>
+    <string name="chat_install_missing_after_resume">The installation has not finished yet. If it failed, open Termux or retry.</string>
+
+    <string name="chat_server_title">Starting OpenCode</string>
+    <string name="chat_server_body">Launching the local opencode server inside Termux and waiting for it to become ready.</string>
+
+    <string name="chat_error_title">Something went wrong</string>
+    <string name="chat_retry">Retry</string>
+    <string name="chat_check_again">Check again</string>
+    <string name="chat_open_termux">Open Termux</string>
+    <string name="chat_error_hint">Open Termux to inspect logs or finish setup manually.</string>
+
+    <string name="chat_check_failed">Could not check the Termux environment: %1$s</string>
+    <string name="chat_termux_no_response">Termux did not respond. Open Termux once, then retry.</string>
+    <string name="chat_termux_start_failed">Could not send the command to Termux: %1$s</string>
+    <string name="chat_termux_open_failed">Termux is not installed.</string>
+    <string name="chat_install_failed">The OpenCode installation did not finish. Check the Termux log and retry.</string>
+    <string name="chat_server_failed">Could not connect to the opencode server. Open Termux to check the log, then retry.</string>
+    <string name="chat_server_stopped">The opencode server stopped unexpectedly. Tap retry to start it again.</string>
+    <string name="chat_session_failed">Could not open the chat session: %1$s</string>
+    <string name="chat_send_failed">Could not send the message: %1$s</string>
+    <string name="chat_send_failed_toast">Send failed</string>
+    <string name="chat_reply_error_toast">Some replies could not be loaded</string>
+    <string name="chat_reply_timeout">OpenCode is taking too long to reply. Check the Termux logs and try again.</string>
+
+    <string name="chat_new_chat_toast">New chat started</string>
+    <string name="chat_new_chat_failed">Could not create a new chat</string>
+
+    <string name="chat_menu_new">New chat</string>
+    <string name="chat_menu_terminal">Termux (advanced)</string>
+    <string name="chat_menu_about">About</string>
+
+    <string name="chat_about_title">OpenCode Termux</string>
+    <string name="chat_about_body">OpenCode Termux is a native chat client for opencode. The opencode server and its Debian environment run inside the official Termux app on this device.\n\nInstall Termux, grant command permission and enable allow-external-apps once. Use the Termux menu for authentication (opencode auth login), updates and logs.\n\nTermux is licensed under GPLv3. This app contains no Termux code and is distributed under the same license.</string>
+</resources>
