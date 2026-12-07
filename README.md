@@ -41,8 +41,10 @@ Notes:
 
 - The app targets Android 9 APIs on purpose, because Android 10+ blocks executing binaries from app data
   for newer target SDKs. For that reason it cannot be published on Google Play.
-- Because the package id is `com.termux`, the official Termux app cannot be installed alongside this fork.
-  Uninstalling Termux also removes its data.
+- Because the package id is `com.termux`, this fork replaces Termux instead of living next to it.
+  GitHub debug builds of Termux use the same signing key, so installing this APK over a GitHub Termux
+  install keeps its data. Builds from F-Droid or Google Play use a different key and must be uninstalled
+  first (uninstalling also removes their data).
 - After installing opencode, authenticate a provider from the Terminal menu, for example:
 
   ```bash
