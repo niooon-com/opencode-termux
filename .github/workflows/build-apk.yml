@@ -30,15 +30,25 @@ jobs:
           SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -n 1)
           echo "Using sdkmanager: $SDKMANAGER"
           yes | "$SDKMANAGER" --licenses > /dev/null || true
-          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0"
+          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0" || true
+          if [ ! -d "$ANDROID_HOME/ndk/29.0.14206865" ]; then
+            "$SDKMANAGER" "ndk;29.0.14206865" || true
+          fi
+          NDK_VERSION=$(basename "$(ls -d "$ANDROID_HOME/ndk/"* 2>/dev/null | sort -V | tail -n 1)")
+          if [ -n "$NDK_VERSION" ] && [ "$NDK_VERSION" != "*" ]; then
+            echo "JITPACK_NDK_VERSION=$NDK_VERSION" >> "$GITHUB_ENV"
+            echo "Using NDK $NDK_VERSION"
+          fi
 
       - name: Build debug APK
-        run: ./gradlew :client:assembleDebug --no-daemon --stacktrace
+        env:
+          TERMUX_SPLIT_APKS_FOR_DEBUG_BUILDS: "0"
+        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
 
       - name: Package APK
         run: |
           mkdir -p dist
-          cp client/build/outputs/apk/debug/*.apk "dist/opencode-termux-debug-${GITHUB_RUN_NUMBER}.apk"
+          cp app/build/outputs/apk/debug/*.apk "dist/opencode-termux-debug-${GITHUB_RUN_NUMBER}.apk"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
