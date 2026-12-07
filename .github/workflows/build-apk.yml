@@ -16,18 +16,29 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up JDK
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Install Android SDK packages
         run: |
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.14206865"
+          if [ -z "$ANDROID_HOME" ]; then
+            export ANDROID_HOME=/usr/local/lib/android/sdk
+            echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          fi
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -n 1)
+          echo "Using sdkmanager: $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0" || true
+          if [ ! -d "$ANDROID_HOME/ndk/29.0.14206865" ]; then
+            "$SDKMANAGER" "ndk;29.0.14206865" || true
+          fi
+          NDK_VERSION=$(basename "$(ls -d "$ANDROID_HOME/ndk/"* 2>/dev/null | sort -V | tail -n 1)")
+          if [ -n "$NDK_VERSION" ] && [ "$NDK_VERSION" != "*" ]; then
+            echo "JITPACK_NDK_VERSION=$NDK_VERSION" >> "$GITHUB_ENV"
+            echo "Using NDK $NDK_VERSION"
+          fi
 
       - name: Build debug APK
         env:
