@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.OpenCodeChat" parent="Theme.MaterialComponents.NoActionBar">
+        <item name="colorPrimary">@color/chat_accent</item>
+        <item name="colorPrimaryVariant">@color/chat_accent_dark</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorSecondary">@color/chat_accent</item>
+        <item name="colorSecondaryVariant">@color/chat_accent_dark</item>
+        <item name="colorOnSecondary">#FFFFFF</item>
+        <item name="colorSurface">@color/chat_surface</item>
+        <item name="colorOnSurface">@color/chat_text</item>
+        <item name="android:colorBackground">@color/chat_bg</item>
+        <item name="android:windowBackground">@color/chat_bg</item>
+        <item name="android:statusBarColor">@color/chat_bg</item>
+        <item name="android:navigationBarColor">@color/chat_bg</item>
+        <item name="android:textColorPrimary">@color/chat_text</item>
+        <item name="android:textColorSecondary">@color/chat_text_muted</item>
+    </style>
+</resources>

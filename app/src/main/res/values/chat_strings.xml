@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_app_name">OpenCode</string>
+    <string name="chat_badge">OC</string>
+    <string name="chat_empty_title">Chat with OpenCode</string>
+    <string name="chat_empty_subtitle">Your AI coding agent, running locally inside Termux.</string>
+    <string name="chat_empty_default_model">Default model</string>
+    <string name="chat_empty_model">Model · %1$s</string>
+    <string name="chat_input_hint">Message OpenCode…</string>
+    <string name="chat_send">Send</string>
+
+    <string name="chat_status_starting">Termux · starting</string>
+    <string name="chat_status_setup">Setup required</string>
+    <string name="chat_status_installing">Installing OpenCode…</string>
+    <string name="chat_status_starting_server">Connecting…</string>
+    <string name="chat_status_connected">Connected · local Termux</string>
+    <string name="chat_status_error">Error</string>
+
+    <string name="chat_preparing_title">Preparing environment</string>
+    <string name="chat_preparing_body">Setting up the Termux packages used to run OpenCode locally on this device.</string>
+    <string name="chat_checking_body">Checking the local environment for an existing opencode installation.</string>
+
+    <string name="chat_install_title">Set up OpenCode</string>
+    <string name="chat_install_body">OpenCode will be installed inside a local Termux environment using the official installer. This only has to be done once.</string>
+    <string name="chat_install_button">Install OpenCode</string>
+    <string name="chat_install_hint">The latest opencode release is downloaded. Keep the app open while installing.</string>
+
+    <string name="chat_installing_title">Installing OpenCode</string>
+    <string name="chat_installing_body">Downloading proot-distro Debian and the latest opencode. This can take several minutes and needs a stable internet connection.</string>
+
+    <string name="chat_server_title">Starting OpenCode</string>
+    <string name="chat_server_body">Launching the local opencode server inside Termux and waiting for it to become ready.</string>
+
+    <string name="chat_error_title">Something went wrong</string>
+    <string name="chat_retry">Retry</string>
+    <string name="chat_error_hint">Open the Terminal from the menu to inspect logs or finish setup manually.</string>
+
+    <string name="chat_prepare_failed">Could not prepare the environment: %1$s</string>
+    <string name="chat_install_failed">The OpenCode installation did not finish. Check the log and retry.</string>
+    <string name="chat_server_failed">Could not connect to the opencode server. Check the log and retry.</string>
+    <string name="chat_server_stopped">The opencode server stopped unexpectedly. Tap retry to start it again.</string>
+    <string name="chat_session_failed">Could not open the chat session: %1$s</string>
+    <string name="chat_send_failed">Could not send the message: %1$s</string>
+    <string name="chat_send_failed_toast">Send failed</string>
+    <string name="chat_reply_error_toast">Some replies could not be loaded</string>
+    <string name="chat_script_missing">Missing bundled script: %1$s</string>
+    <string name="chat_shell_failed">Could not start the Termux shell command.</string>
+
+    <string name="chat_new_chat_toast">New chat started</string>
+    <string name="chat_new_chat_failed">Could not create a new chat</string>
+
+    <string name="chat_menu_new">New chat</string>
+    <string name="chat_menu_terminal">Terminal (advanced)</string>
+    <string name="chat_menu_about">About</string>
+
+    <string name="chat_about_title">OpenCode Termux</string>
+    <string name="chat_about_body">A Termux fork with a native chat interface for opencode.\n\nopencode runs inside the Termux environment on this device. Use the Terminal menu for authentication (opencode auth login), updates and advanced configuration.\n\nTermux is licensed under GPLv3. This fork keeps the same license and source availability.</string>
+</resources>

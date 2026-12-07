@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="chat_bg">#0B0F14</color>
+    <color name="chat_surface">#121A24</color>
+    <color name="chat_surface_2">#1B2634</color>
+    <color name="chat_border">#243447</color>
+    <color name="chat_accent">#4F8CFF</color>
+    <color name="chat_accent_dark">#2F6BDF</color>
+    <color name="chat_text">#E9F0F8</color>
+    <color name="chat_text_muted">#93A6BB</color>
+    <color name="chat_error">#FF7A7A</color>
+    <color name="chat_user_bubble">#233143</color>
+    <color name="chat_user_text">#F2F6FB</color>
+</resources>
