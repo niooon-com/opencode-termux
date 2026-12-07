@@ -2,9 +2,12 @@ package com.termux.app;
 
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.database.Cursor;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.OpenableColumns;
 import android.view.View;
 import android.widget.EditText;
 import android.widget.ScrollView;
@@ -158,6 +161,65 @@ public final class ChatActivity extends AppCompatActivity {
         }
 
         TermuxInstaller.setupBootstrapIfNeeded(this, this::onBootstrapReady);
+
+        handleIncomingFile(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleIncomingFile(intent);
+    }
+
+    private void handleIncomingFile(Intent intent) {
+        if (intent == null) {
+            return;
+        }
+        String action = intent.getAction();
+        Uri uri = null;
+        int count = 0;
+
+        if (Intent.ACTION_SEND.equals(action)) {
+            uri = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+            count = uri == null ? 0 : 1;
+        } else if (Intent.ACTION_VIEW.equals(action)) {
+            uri = intent.getData();
+            count = uri == null ? 0 : 1;
+        } else if (Intent.ACTION_SEND_MULTIPLE.equals(action)) {
+            ArrayList<Uri> uris = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+            if (uris != null && !uris.isEmpty()) {
+                uri = uris.get(0);
+                count = uris.size();
+            }
+        }
+
+        if (count == 0 || uri == null) {
+            return;
+        }
+
+        if (count > 1) {
+            toast(getString(R.string.chat_received_files, count));
+        } else {
+            toast(getString(R.string.chat_received_file, displayName(uri)));
+        }
+    }
+
+    private String displayName(Uri uri) {
+        String name = null;
+        try (Cursor cursor = getContentResolver().query(uri, null, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                int index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (index >= 0) {
+                    name = cursor.getString(index);
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        if (name == null || name.isEmpty()) {
+            name = uri.getLastPathSegment();
+        }
+        return name == null || name.isEmpty() ? uri.toString() : name;
     }
 
     private void onBootstrapReady() {
@@ -660,6 +722,10 @@ public final class ChatActivity extends AppCompatActivity {
 
     private void toast(int resId) {
         Toast.makeText(this, resId, Toast.LENGTH_SHORT).show();
+    }
+
+    private void toast(String text) {
+        Toast.makeText(this, text, Toast.LENGTH_SHORT).show();
     }
 
     private void acquireWakeLock() {

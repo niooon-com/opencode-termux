@@ -8,6 +8,9 @@
     <string name="chat_empty_model">Model · %1$s</string>
     <string name="chat_input_hint">Message OpenCode…</string>
     <string name="chat_send">Send</string>
+    <string name="chat_share_target_label">Open with OpenCode</string>
+    <string name="chat_received_file">File received: %1$s</string>
+    <string name="chat_received_files">%1$d files received</string>
 
     <string name="chat_status_starting">Termux · starting</string>
     <string name="chat_status_setup">Setup required</string>
