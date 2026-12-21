@@ -10,15 +10,19 @@ export XDG_CACHE_HOME=/root/.cache
 export XDG_STATE_HOME=/root/.local/state
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/opt/opencode-runtime/node_modules/.bin"
 
-HOST="${OPENCODE_HOST:-127.0.0.1}"
-PORT="${OPENCODE_PORT:-4096}"
+export PROXY_HOST="${PROXY_HOST:-127.0.0.1}"
+export PROXY_PORT="${PROXY_PORT:-3000}"
+export OPENCODE_HOST="${OPENCODE_HOST:-127.0.0.1}"
+export OPENCODE_PORT="${OPENCODE_PORT:-4096}"
 
 if [ -z "${OPENCODE_SERVER_PASSWORD:-}" ]; then
   echo "ERROR: OPENCODE_SERVER_PASSWORD environment variable is required."
   exit 1
 fi
 
-mkdir -p /root/workspace /root/.config/opencode /root/.local/share/opencode
+for d in /root/workspace /root/.config/opencode /root/.local/share/opencode; do
+  [ -d "$d" ] || mkdir -p "$d"
+done
 
 if [ ! -s /etc/resolv.conf ]; then
   printf "nameserver 1.1.1.1\nnameserver 8.8.8.8\n" > /etc/resolv.conf
@@ -42,5 +46,4 @@ if ! command -v opencode >/dev/null 2>&1; then
   ln -sf /opt/opencode-runtime/node_modules/.bin/opencode /usr/local/bin/opencode
 fi
 
-echo "Starting OpenCode server on ${HOST}:${PORT}..."
-exec opencode serve --hostname "$HOST" --port "$PORT"
+exec node /opt/opencode-scripts/local-proxy.mjs

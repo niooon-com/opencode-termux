@@ -267,6 +267,8 @@ class RuntimeService : Service() {
                 workDir = "/root/workspace",
                 extraGuestEnv = mapOf(
                     "OPENCODE_HOST" to RuntimePaths.OPENCODE_HOST,
+                    "PROXY_HOST" to RuntimePaths.OPENCODE_HOST,
+                    "PROXY_PORT" to RuntimePaths.PROXY_PORT.toString(),
                     "OPENCODE_PORT" to RuntimePaths.OPENCODE_PORT.toString(),
                     "OPENCODE_SERVER_PASSWORD" to serverPassword
                 )
@@ -290,7 +292,7 @@ class RuntimeService : Service() {
             while (serviceScope.isActive && !stopRequested && process.isAlive) {
                 if (!becameReady && isServerHealthy(authHeader)) {
                     becameReady = true
-                    RuntimeStateHub.log("OpenCode server is live on 127.0.0.1:${RuntimePaths.OPENCODE_PORT}.")
+                    RuntimeStateHub.log("OpenCode UI ready on 127.0.0.1:${RuntimePaths.PROXY_PORT} (backend ${RuntimePaths.OPENCODE_PORT}).")
                     RuntimeStateHub.updateState(RuntimeState.Ready(RuntimePaths.OPENCODE_URL, restarts))
                     updateNotification("Running · Ubuntu + OpenCode active")
                 }
@@ -334,7 +336,9 @@ class RuntimeService : Service() {
         val setup = assets.open("bootstrap/runtime-setup.sh").bufferedReader(Charsets.UTF_8).readText()
         val start = assets.open("bootstrap/start-opencode.sh").bufferedReader(Charsets.UTF_8).readText()
         prootRunner.installBundledScript(paths.setupScriptFile, setup)
+        val proxy = assets.open("bootstrap/local-proxy.mjs").bufferedReader(Charsets.UTF_8).readText()
         prootRunner.installBundledScript(paths.startServerScriptFile, start)
+        prootRunner.installBundledScript(paths.localProxyScriptFile, proxy)
     }
 
     private fun isServerHealthy(basicAuthHeader: String): Boolean {

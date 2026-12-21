@@ -165,7 +165,7 @@ class MainActivity : AppCompatActivity() {
 
                 val isLocalOpenCode = scheme == "http" &&
                     (host == RuntimePaths.OPENCODE_HOST || host == "localhost") &&
-                    (port == RuntimePaths.OPENCODE_PORT)
+                    (port == RuntimePaths.PROXY_PORT || port == RuntimePaths.OPENCODE_PORT)
 
                 if (isLocalOpenCode) {
                     return false

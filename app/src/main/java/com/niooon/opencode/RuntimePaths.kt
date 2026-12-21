@@ -26,6 +26,7 @@ class RuntimePaths(context: Context) {
 
     val setupScriptFile: File = File(scriptsDir, "runtime-setup.sh")
     val startServerScriptFile: File = File(scriptsDir, "start-opencode.sh")
+    val localProxyScriptFile: File = File(scriptsDir, "local-proxy.mjs")
 
     fun ensureBaseDirs() {
         rootfsDir.mkdirs()
@@ -43,8 +44,9 @@ class RuntimePaths(context: Context) {
     companion object {
         const val OPENCODE_HOST = "127.0.0.1"
         const val OPENCODE_PORT = 4096
-        const val OPENCODE_URL = "http://$OPENCODE_HOST:$OPENCODE_PORT/"
-        const val OPENCODE_HEALTH_URL = "http://$OPENCODE_HOST:$OPENCODE_PORT/api/info"
+        const val PROXY_PORT = 3000
+        const val OPENCODE_URL = "http://$OPENCODE_HOST:$PROXY_PORT/"
+        const val OPENCODE_HEALTH_URL = "http://$OPENCODE_HOST:$PROXY_PORT/api/info"
         const val OPENCODE_USERNAME = "opencode"
         const val BOOTSTRAP_VERSION = "1"
     }
