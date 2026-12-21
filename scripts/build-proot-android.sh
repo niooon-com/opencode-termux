@@ -32,6 +32,8 @@ cd "$WORK_DIR"
 sed -i "s|^NDK=.*|NDK='${NDK_DIR}'|" ./config
 sed -i "s|^ARCHS=.*|ARCHS='aarch64'|" ./config
 sed -i "s|^TALLOC_V=.*|TALLOC_V='2.4.2'|" ./config
+# Match app minSdk 26 so bionic provides telldir/seekdir and modern POSIX APIs
+sed -i 's|else API=21|else API=26|' ./config
 
 # Avoid talloc 2.4.2 requiring python3 dev headers when cross-compiling static libtalloc.a.
 # Also soften NDK 27 stricter clang warnings on older upstream C code.
