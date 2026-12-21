@@ -1,0 +1,363 @@
+package com.niooon.opencode
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.AlertDialog
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.view.View
+import android.webkit.HttpAuthHandler
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var webView: WebView
+    private lateinit var bootstrapOverlay: LinearLayout
+    private lateinit var floatingControl: FrameLayout
+    private lateinit var floatingStatusDot: View
+    private lateinit var statusText: TextView
+    private lateinit var detailText: TextView
+    private lateinit var progressBar: ProgressBar
+    private lateinit var retryButton: Button
+    private lateinit var toggleLogsButton: Button
+    private lateinit var logScroll: ScrollView
+    private lateinit var logText: TextView
+
+    private lateinit var secretStore: SecretStore
+    private var filePathCallback: ValueCallback<Array<Uri>>? = null
+    private var webViewLoadedUrl: String? = null
+    private var logsExpanded = false
+
+    private val notifPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { /* Optional notification permission; runtime still works if denied. */ }
+
+    private val fileChooserLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val cb = filePathCallback ?: return@registerForActivityResult
+        filePathCallback = null
+        val uris = WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data)
+        cb.onReceiveValue(uris)
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
+
+        secretStore = SecretStore(RuntimePaths(this).authSecretFile)
+
+        webView = findViewById(R.id.webview)
+        bootstrapOverlay = findViewById(R.id.bootstrap_overlay)
+        floatingControl = findViewById(R.id.floating_control)
+        floatingStatusDot = findViewById(R.id.floating_status_dot)
+        statusText = findViewById(R.id.status_text)
+        detailText = findViewById(R.id.detail_text)
+        progressBar = findViewById(R.id.progress_bar)
+        retryButton = findViewById(R.id.retry_button)
+        toggleLogsButton = findViewById(R.id.toggle_logs_button)
+        logScroll = findViewById(R.id.log_scroll)
+        logText = findViewById(R.id.log_text)
+
+        configureWebView()
+        bindControls()
+        requestNotificationPermissionIfNeeded()
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (webView.visibility == View.VISIBLE && webView.canGoBack()) {
+                    webView.goBack()
+                } else {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                }
+            }
+        })
+
+        observeRuntimeState()
+        RuntimeService.start(this)
+    }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun configureWebView() {
+        webView.setBackgroundColor(Color.parseColor("#0B0F14"))
+        webView.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            databaseEnabled = true
+            allowFileAccess = false
+            allowContentAccess = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            setSupportMultipleWindows(false)
+            loadWithOverviewMode = true
+            useWideViewPort = true
+            cacheMode = WebSettings.LOAD_DEFAULT
+        }
+
+        webView.webViewClient = object : WebViewClient() {
+            override fun onReceivedHttpAuthRequest(
+                view: WebView?,
+                handler: HttpAuthHandler?,
+                host: String?,
+                realm: String?
+            ) {
+                // Strictly answer auth challenges for the local loopback OpenCode server only.
+                if (host == RuntimePaths.OPENCODE_HOST || host == "localhost") {
+                    handler?.proceed(
+                        RuntimePaths.OPENCODE_USERNAME,
+                        secretStore.getOrCreateServerPassword()
+                    )
+                } else {
+                    handler?.cancel()
+                }
+            }
+
+            override fun shouldOverrideUrlLoading(
+                view: WebView?,
+                request: WebResourceRequest?
+            ): Boolean {
+                val uri = request?.url ?: return true
+                val scheme = uri.scheme?.lowercase() ?: return true
+                val host = uri.host?.lowercase() ?: ""
+                val port = uri.port
+
+                val isLocalOpenCode = scheme == "http" &&
+                    (host == RuntimePaths.OPENCODE_HOST || host == "localhost") &&
+                    (port == RuntimePaths.OPENCODE_PORT)
+
+                if (isLocalOpenCode) {
+                    return false
+                }
+
+                // Allow external HTTPS links (e.g., GitHub sign-in) in the system browser only.
+                if (scheme == "https") {
+                    runCatching {
+                        startActivity(Intent(Intent.ACTION_VIEW, uri))
+                    }
+                }
+                return true
+            }
+        }
+
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onShowFileChooser(
+                webView: WebView?,
+                callback: ValueCallback<Array<Uri>>?,
+                fileChooserParams: FileChooserParams?
+            ): Boolean {
+                filePathCallback?.onReceiveValue(null)
+                filePathCallback = callback
+                return try {
+                    val intent = fileChooserParams?.createIntent() ?: return false
+                    fileChooserLauncher.launch(intent)
+                    true
+                } catch (_: Throwable) {
+                    filePathCallback = null
+                    false
+                }
+            }
+        }
+    }
+
+    private fun bindControls() {
+        retryButton.setOnClickListener {
+            retryButton.visibility = View.GONE
+            RuntimeService.restart(this)
+        }
+
+        toggleLogsButton.setOnClickListener {
+            logsExpanded = !logsExpanded
+            logScroll.visibility = if (logsExpanded) View.VISIBLE else View.GONE
+            toggleLogsButton.text = getString(
+                if (logsExpanded) R.string.action_hide_logs else R.string.action_logs
+            )
+            if (logsExpanded) {
+                logScroll.post { logScroll.fullScroll(View.FOCUS_DOWN) }
+            }
+        }
+
+        floatingControl.setOnClickListener {
+            showRuntimeDialog()
+        }
+    }
+
+    private fun observeRuntimeState() {
+        lifecycleScope.launch {
+            RuntimeStateHub.state.collectLatest { state ->
+                renderState(state)
+            }
+        }
+        lifecycleScope.launch {
+            RuntimeStateHub.logs.collectLatest { lines ->
+                logText.text = lines.takeLast(80).joinToString("\n")
+                if (logsExpanded) {
+                    logScroll.post { logScroll.fullScroll(View.FOCUS_DOWN) }
+                }
+            }
+        }
+    }
+
+    private fun renderState(state: RuntimeState) {
+        when (state) {
+            is RuntimeState.Idle -> {
+                showOverlay("Starting runtime...", "Waiting for background service", indeterminate = true, showRetry = false)
+                setStatusDotColor("#94A3B8")
+            }
+
+            is RuntimeState.Checking -> {
+                showOverlay("Preparing Ubuntu environment", state.detail, indeterminate = true, showRetry = false)
+                setStatusDotColor("#F59E0B")
+            }
+
+            is RuntimeState.DownloadingRootfs -> {
+                showOverlay("Downloading Ubuntu 24.04 (arm64)", state.detail, indeterminate = false, progress = state.percent, showRetry = false)
+                setStatusDotColor("#38BDF8")
+            }
+
+            is RuntimeState.ExtractingRootfs -> {
+                showOverlay("Extracting Ubuntu filesystem", state.detail, indeterminate = false, progress = state.percent, showRetry = false)
+                setStatusDotColor("#38BDF8")
+            }
+
+            is RuntimeState.InstallingTools -> {
+                showOverlay("Setting up tools & OpenCode", state.detail, indeterminate = true, showRetry = false)
+                setStatusDotColor("#F59E0B")
+            }
+
+            is RuntimeState.StartingServer -> {
+                showOverlay("Connecting to OpenCode", state.detail, indeterminate = true, showRetry = false)
+                setStatusDotColor("#F59E0B")
+            }
+
+            is RuntimeState.Ready -> {
+                bootstrapOverlay.visibility = View.GONE
+                webView.visibility = View.VISIBLE
+                floatingControl.visibility = View.VISIBLE
+                setStatusDotColor("#10B981")
+
+                if (webViewLoadedUrl != state.url) {
+                    webViewLoadedUrl = state.url
+                    webView.loadUrl(state.url)
+                }
+            }
+
+            is RuntimeState.Error -> {
+                showOverlay(state.message, state.detail, indeterminate = false, progress = 0, showRetry = true)
+                setStatusDotColor("#EF4444")
+            }
+        }
+    }
+
+    private fun showOverlay(
+        title: String,
+        detail: String,
+        indeterminate: Boolean,
+        progress: Int = 0,
+        showRetry: Boolean
+    ) {
+        bootstrapOverlay.visibility = View.VISIBLE
+        floatingControl.visibility = View.GONE
+        statusText.text = title
+        detailText.text = detail
+        progressBar.isIndeterminate = indeterminate
+        if (!indeterminate) {
+            progressBar.progress = progress.coerceIn(0, 100)
+        }
+        retryButton.visibility = if (showRetry) View.VISIBLE else View.GONE
+    }
+
+    private fun setStatusDotColor(hex: String) {
+        val drawable = floatingStatusDot.background?.mutate()
+        if (drawable is GradientDrawable) {
+            drawable.setColor(Color.parseColor(hex))
+        }
+    }
+
+    private fun showRuntimeDialog() {
+        val items = arrayOf(
+            getString(R.string.action_reload),
+            getString(R.string.action_logs),
+            getString(R.string.action_restart),
+            getString(R.string.action_stop)
+        )
+        AlertDialog.Builder(this)
+            .setTitle("OpenCode Runtime · Ubuntu arm64")
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> webView.reload()
+                    1 -> showLogsDialog()
+                    2 -> {
+                        webViewLoadedUrl = null
+                        RuntimeService.restart(this)
+                    }
+                    3 -> {
+                        webViewLoadedUrl = null
+                        RuntimeService.stop(this)
+                    }
+                }
+            }
+            .setNegativeButton(R.string.action_close, null)
+            .show()
+    }
+
+    private fun showLogsDialog() {
+        val scroll = ScrollView(this)
+        val tv = TextView(this).apply {
+            text = RuntimeStateHub.logs.value.joinToString("\n").ifEmpty { "No logs yet." }
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+            setTextColor(Color.parseColor("#CBD5E1"))
+            setBackgroundColor(Color.parseColor("#0B0F14"))
+            setPadding(32, 24, 32, 24)
+        }
+        scroll.addView(tv)
+        AlertDialog.Builder(this)
+            .setTitle("Runtime Logs")
+            .setView(scroll)
+            .setPositiveButton(R.string.action_close, null)
+            .show()
+        scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    override fun onDestroy() {
+        filePathCallback?.onReceiveValue(null)
+        webView.destroy()
+        super.onDestroy()
+    }
+}

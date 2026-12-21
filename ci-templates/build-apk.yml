@@ -1,0 +1,66 @@
+name: Build OpenCode Mobile APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run static validation
+        run: ./scripts/validate-project.sh
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK & NDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-35 build-tools;35.0.0 ndk;27.2.12479018"
+
+      - name: Cache compiled proot binaries
+        id: cache-proot
+        uses: actions/cache@v4
+        with:
+          path: app/src/main/jniLibs/arm64-v8a
+          key: proot-arm64-ndk27-${{ hashFiles('scripts/build-proot-android.sh') }}
+
+      - name: Build arm64-v8a proot native libraries
+        if: steps.cache-proot.outputs.cache-hit != 'true'
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/27.2.12479018
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y --no-install-recommends make tar gzip git pkg-config autoconf automake libtool
+          ./scripts/build-proot-android.sh
+
+      - name: Verify native proot binaries are packaged
+        run: ls -lh app/src/main/jniLibs/arm64-v8a/
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Assemble Debug APK
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Upload OpenCode APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: opencode-mobile-arm64-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

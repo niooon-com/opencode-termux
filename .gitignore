@@ -10,6 +10,9 @@ local.properties
 captures/
 .cxx/
 
+# Generated native binaries (built in CI from source)
+app/src/main/jniLibs/**/*.so
+
 # Node / Web
 node_modules/
 dist/
@@ -21,6 +24,7 @@ data/
 .env.*
 !.env.example
 hosts.yml
+*.corrupt-*
 
 # OS / IDE
 .DS_Store

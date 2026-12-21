@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">OpenCode</string>
+    <string name="notification_channel_name">OpenCode Runtime</string>
+    <string name="notification_channel_desc">Keeps the local Ubuntu environment and OpenCode server running in the background.</string>
+    <string name="action_stop">Stop</string>
+    <string name="action_retry">Retry</string>
+    <string name="action_logs">Logs</string>
+    <string name="action_hide_logs">Hide Logs</string>
+    <string name="action_reload">Reload UI</string>
+    <string name="action_restart">Restart Runtime</string>
+    <string name="action_close">Close</string>
+    <string name="controls_desc">Open runtime controls</string>
+</resources>
