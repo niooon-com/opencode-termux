@@ -82,7 +82,7 @@ cd "$WORK_DIR"
 curl -fsSL "https://github.com/termux/proot/archive/refs/tags/v${PROOT_V}.tar.gz" | tar -xz -C "$WORK_DIR"
 cd "$WORK_DIR/proot-${PROOT_V}/src"
 
-export CPPFLAGS="-D_FILE_OFFSET_BITS=64 -D_GNU_SOURCE -DARG_MAX=131072 -DVERSION=\\\"${PROOT_V}\\\" -I${WORK_DIR}/static/include"
+export CPPFLAGS="-D_FILE_OFFSET_BITS=64 -D_GNU_SOURCE -DARG_MAX=131072 -DVERSION=\\\"${PROOT_V}\\\" -I. -I./ -I${WORK_DIR}/static/include"
 export CFLAGS="-O2 -Wno-implicit-function-declaration -Wno-int-conversion -Wno-incompatible-pointer-types -Wno-deprecated-declarations -Wno-unused-parameter -Wno-sign-compare"
 export LDFLAGS="-L${WORK_DIR}/static/lib -ltalloc -Wl,-z,noexecstack"
 
