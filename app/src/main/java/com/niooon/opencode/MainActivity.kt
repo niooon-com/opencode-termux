@@ -3,6 +3,7 @@ package com.niooon.opencode
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.AlertDialog
+import android.app.Dialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -10,12 +11,17 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.view.LayoutInflater
 import android.view.View
+import android.view.Window
+import android.view.WindowManager
 import android.webkit.HttpAuthHandler
+import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -32,6 +38,8 @@ import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.browser.customtabs.CustomTabColorSchemeParams
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.flow.collectLatest
@@ -54,12 +62,25 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var secretStore: SecretStore
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
+    private var pendingWebPermissionRequest: PermissionRequest? = null
     private var webViewLoadedUrl: String? = null
     private var logsExpanded = false
+    private var currentRuntimeState: RuntimeState = RuntimeState.Idle
 
-    private val notifPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { /* Optional notification permission; runtime still works if denied. */ }
+    private val runtimePermissionsLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        val cameraGranted = results[Manifest.permission.CAMERA] == true || hasCameraPermission()
+        val pending = pendingWebPermissionRequest
+        if (pending != null) {
+            pendingWebPermissionRequest = null
+            if (cameraGranted && isLocalOrigin(pending.origin)) {
+                pending.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE))
+            } else {
+                pending.deny()
+            }
+        }
+    }
 
     private val fileChooserLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -91,7 +112,7 @@ class MainActivity : AppCompatActivity() {
 
         configureWebView()
         bindControls()
-        requestNotificationPermissionIfNeeded()
+        requestAppPermissionsIfNeeded()
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -108,14 +129,65 @@ class MainActivity : AppCompatActivity() {
         RuntimeService.start(this)
     }
 
-    private fun requestNotificationPermissionIfNeeded() {
+    private fun hasCameraPermission(): Boolean {
+        return ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.CAMERA
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun requestAppPermissionsIfNeeded() {
+        val missing = ArrayList<String>()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val granted = ContextCompat.checkSelfPermission(
+            val notifGranted = ContextCompat.checkSelfPermission(
                 this,
                 Manifest.permission.POST_NOTIFICATIONS
             ) == PackageManager.PERMISSION_GRANTED
-            if (!granted) {
-                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            if (!notifGranted) {
+                missing.add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+        if (!hasCameraPermission()) {
+            missing.add(Manifest.permission.CAMERA)
+        }
+        if (missing.isNotEmpty()) {
+            runtimePermissionsLauncher.launch(missing.toTypedArray())
+        }
+    }
+
+    private fun isLocalOrigin(origin: Uri?): Boolean {
+        if (origin == null) return false
+        val scheme = origin.scheme?.lowercase() ?: return false
+        val host = origin.host?.lowercase() ?: return false
+        val port = origin.port
+        return scheme == "http" &&
+            (host == RuntimePaths.OPENCODE_HOST || host == "localhost") &&
+            (port == RuntimePaths.PROXY_PORT || port == RuntimePaths.OPENCODE_PORT)
+    }
+
+    private fun openInChromeWindow(uri: Uri) {
+        if (!uri.scheme.equals("https", ignoreCase = true)) {
+            return
+        }
+        val darkColors = CustomTabColorSchemeParams.Builder()
+            .setToolbarColor(Color.parseColor("#0B0F14"))
+            .setSecondaryToolbarColor(Color.parseColor("#121922"))
+            .setNavigationBarColor(Color.parseColor("#0B0F14"))
+            .build()
+
+        val customTabsIntent = CustomTabsIntent.Builder()
+            .setColorScheme(CustomTabsIntent.COLOR_SCHEME_DARK)
+            .setDefaultColorSchemeParams(darkColors)
+            .setShowTitle(true)
+            .setShareState(CustomTabsIntent.SHARE_STATE_ON)
+            .build()
+
+        try {
+            customTabsIntent.launchUrl(this, uri)
+        } catch (_: Throwable) {
+            // Fallback to default browser if no Custom Tabs provider is installed.
+            runCatching {
+                startActivity(Intent(Intent.ACTION_VIEW, uri))
             }
         }
     }
@@ -134,6 +206,7 @@ class MainActivity : AppCompatActivity() {
             loadWithOverviewMode = true
             useWideViewPort = true
             cacheMode = WebSettings.LOAD_DEFAULT
+            mediaPlaybackRequiresUserGesture = false
         }
 
         webView.webViewClient = object : WebViewClient() {
@@ -160,28 +233,47 @@ class MainActivity : AppCompatActivity() {
             ): Boolean {
                 val uri = request?.url ?: return true
                 val scheme = uri.scheme?.lowercase() ?: return true
-                val host = uri.host?.lowercase() ?: ""
-                val port = uri.port
 
-                val isLocalOpenCode = scheme == "http" &&
-                    (host == RuntimePaths.OPENCODE_HOST || host == "localhost") &&
-                    (port == RuntimePaths.PROXY_PORT || port == RuntimePaths.OPENCODE_PORT)
-
-                if (isLocalOpenCode) {
+                if (isLocalOrigin(uri)) {
                     return false
                 }
 
-                // Allow external HTTPS links (e.g., GitHub sign-in) in the system browser only.
+                // Open external HTTPS links inside an in-app Chrome Custom Tab window.
                 if (scheme == "https") {
-                    runCatching {
-                        startActivity(Intent(Intent.ACTION_VIEW, uri))
-                    }
+                    openInChromeWindow(uri)
                 }
                 return true
             }
         }
 
         webView.webChromeClient = object : WebChromeClient() {
+            override fun onPermissionRequest(request: PermissionRequest?) {
+                if (request == null) return
+                // Only grant camera access to the local loopback OpenCode origin.
+                if (!isLocalOrigin(request.origin)) {
+                    request.deny()
+                    return
+                }
+                val wantsCamera = request.resources.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)
+                if (!wantsCamera) {
+                    request.deny()
+                    return
+                }
+                if (hasCameraPermission()) {
+                    request.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE))
+                } else {
+                    pendingWebPermissionRequest?.deny()
+                    pendingWebPermissionRequest = request
+                    runtimePermissionsLauncher.launch(arrayOf(Manifest.permission.CAMERA))
+                }
+            }
+
+            override fun onPermissionRequestCanceled(request: PermissionRequest?) {
+                if (pendingWebPermissionRequest == request) {
+                    pendingWebPermissionRequest = null
+                }
+            }
+
             override fun onShowFileChooser(
                 webView: WebView?,
                 callback: ValueCallback<Array<Uri>>?,
@@ -230,6 +322,7 @@ class MainActivity : AppCompatActivity() {
     private fun observeRuntimeState() {
         lifecycleScope.launch {
             RuntimeStateHub.state.collectLatest { state ->
+                currentRuntimeState = state
                 renderState(state)
             }
         }
@@ -320,34 +413,67 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showRuntimeDialog() {
-        val items = arrayOf(
-            getString(R.string.action_reload),
-            getString(R.string.action_logs),
-            getString(R.string.action_restart),
-            getString(R.string.action_stop)
-        )
-        AlertDialog.Builder(this)
-            .setTitle("OpenCode Runtime · Ubuntu arm64")
-            .setItems(items) { _, which ->
-                when (which) {
-                    0 -> webView.reload()
-                    1 -> showLogsDialog()
-                    2 -> {
-                        webViewLoadedUrl = null
-                        RuntimeService.restart(this)
-                    }
-                    3 -> {
-                        webViewLoadedUrl = null
-                        RuntimeService.stop(this)
-                    }
-                }
-            }
-            .setNegativeButton(R.string.action_close, null)
-            .show()
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val view = LayoutInflater.from(this).inflate(R.layout.dialog_runtime_controls, null)
+        dialog.setContentView(view)
+
+        val subtitle = view.findViewById<TextView>(R.id.dialog_subtitle)
+        val statusLabel = view.findViewById<TextView>(R.id.dialog_status_label)
+        val statusDot = view.findViewById<View>(R.id.dialog_status_dot)
+        val statusBadge = view.findViewById<LinearLayout>(R.id.dialog_status_badge)
+
+        subtitle.text = "Ubuntu 24.04 · arm64 · v${BuildConfig.VERSION_NAME}"
+        val (labelText, accentHex, bgHex, borderHex) = when (currentRuntimeState) {
+            is RuntimeState.Ready -> arrayOf("Running", "#10B981", "#1A10B981", "#4010B981")
+            is RuntimeState.Error -> arrayOf("Error", "#EF4444", "#1AEF4444", "#40EF4444")
+            is RuntimeState.Idle -> arrayOf("Stopped", "#94A3B8", "#1A94A3B8", "#4094A3B8")
+            else -> arrayOf("Starting", "#F59E0B", "#1AF59E0B", "#40F59E0B")
+        }
+        statusLabel.text = labelText
+        statusLabel.setTextColor(Color.parseColor(accentHex))
+        (statusDot.background?.mutate() as? GradientDrawable)?.setColor(Color.parseColor(accentHex))
+        (statusBadge.background?.mutate() as? GradientDrawable)?.apply {
+            setColor(Color.parseColor(bgHex))
+            setStroke((1 * resources.displayMetrics.density).toInt(), Color.parseColor(borderHex))
+        }
+
+        view.findViewById<View>(R.id.row_reload).setOnClickListener {
+            dialog.dismiss()
+            webView.reload()
+        }
+        view.findViewById<View>(R.id.row_logs).setOnClickListener {
+            dialog.dismiss()
+            showLogsDialog()
+        }
+        view.findViewById<View>(R.id.row_restart).setOnClickListener {
+            dialog.dismiss()
+            webViewLoadedUrl = null
+            RuntimeService.restart(this)
+        }
+        view.findViewById<View>(R.id.row_stop).setOnClickListener {
+            dialog.dismiss()
+            webViewLoadedUrl = null
+            RuntimeService.stop(this)
+        }
+        view.findViewById<View>(R.id.btn_dialog_close).setOnClickListener {
+            dialog.dismiss()
+        }
+
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setDimAmount(0.68f)
+            val width = (resources.displayMetrics.widthPixels * 0.88).toInt()
+            setLayout(width, WindowManager.LayoutParams.WRAP_CONTENT)
+        }
+        dialog.setCanceledOnTouchOutside(true)
+        dialog.show()
     }
 
     private fun showLogsDialog() {
-        val scroll = ScrollView(this)
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(Color.parseColor("#0B0F14"))
+        }
         val tv = TextView(this).apply {
             text = RuntimeStateHub.logs.value.joinToString("\n").ifEmpty { "No logs yet." }
             textSize = 11f
@@ -358,14 +484,22 @@ class MainActivity : AppCompatActivity() {
             setPadding(32, 24, 32, 24)
         }
         scroll.addView(tv)
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle("Runtime Logs")
             .setView(scroll)
             .setNeutralButton(R.string.action_copy_logs) { _, _ ->
                 copyLogsToClipboard()
             }
             .setPositiveButton(R.string.action_close, null)
-            .show()
+            .create()
+        dialog.show()
+        dialog.window?.setBackgroundDrawable(
+            GradientDrawable().apply {
+                setColor(Color.parseColor("#111720"))
+                setStroke((1 * resources.displayMetrics.density).toInt(), Color.parseColor("#233042"))
+                cornerRadius = 18f * resources.displayMetrics.density
+            }
+        )
         scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
     }
 
@@ -381,6 +515,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        pendingWebPermissionRequest?.deny()
+        pendingWebPermissionRequest = null
         filePathCallback?.onReceiveValue(null)
         webView.destroy()
         super.onDestroy()
