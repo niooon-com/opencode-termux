@@ -28,40 +28,48 @@ git clone --depth 1 https://github.com/green-green-avk/build-proot-android.git "
 
 cd "$WORK_DIR"
 
-# Configure build for arm64-v8a only using the installed NDK.
-if [ -f ./config ]; then
-  sed -i "s|^NDK=.*|NDK=\"${NDK_DIR}\"|" ./config || true
-  sed -i "s|^ARCHS=.*|ARCHS=\"arm64-v8a\"|" ./config || true
+# Patch config for arm64 (aarch64), installed NDK, and Python 3.12-compatible talloc 2.4.2.
+sed -i "s|^NDK=.*|NDK='${NDK_DIR}'|" ./config
+sed -i "s|^ARCHS=.*|ARCHS='aarch64'|" ./config
+sed -i "s|^TALLOC_V=.*|TALLOC_V='2.4.2'|" ./config
+
+# Avoid talloc 2.4.2 requiring python3 dev headers when cross-compiling static libtalloc.a.
+# Also soften NDK 27 stricter clang warnings on older upstream C code.
+sed -i 's|-Werror=implicit-function-declaration|-Wno-implicit-function-declaration -Wno-int-conversion -Wno-incompatible-pointer-types|g' ./make-proot-for-apk.sh
+
+./get-talloc.sh
+./get-proot.sh
+
+# talloc 2.4.2 ships waf expecting `python` on some steps; make sure python3 is used cleanly
+export PYTHON=python3
+if ! command -v python >/dev/null 2>&1; then
+  mkdir -p "$WORK_DIR/pybin"
+  ln -sf "$(command -v python3)" "$WORK_DIR/pybin/python"
+  export PATH="$WORK_DIR/pybin:$PATH"
 fi
 
-export NDK="$NDK_DIR"
-export ANDROID_NDK="$NDK_DIR"
-export ARCHS="arm64-v8a"
+# Relax talloc cross-answers if 2.4.2 asks extra checks by adding defaults
+sed -i 's|./configure build|./configure build --without-gettext|' ./make-talloc-static.sh || true
 
-if [ -x ./build.sh ]; then
-  ./build.sh
-else
-  bash ./build.sh
-fi
+./make-talloc-static.sh
+./make-proot-for-apk.sh
 
-PROOT_BIN="$(find "$WORK_DIR" -type f \( -name 'proot' -o -name 'libproot.so' \) -path '*arm64*' | head -n 1 || true)"
-LOADER_BIN="$(find "$WORK_DIR" -type f \( -name 'loader' -o -name 'libproot-loader.so' \) -path '*arm64*' ! -name '*32*' | head -n 1 || true)"
-LOADER32_BIN="$(find "$WORK_DIR" -type f \( -name 'loader32' -o -name 'libproot-loader32.so' \) -path '*arm64*' | head -n 1 || true)"
-
-if [ -z "$PROOT_BIN" ] || [ -z "$LOADER_BIN" ]; then
-  echo "ERROR: Could not locate compiled arm64 proot or loader artifacts in ${WORK_DIR}"
-  find "$WORK_DIR" -maxdepth 5 -type f | head -n 60
+APK_BIN_DIR="${WORK_DIR}/build/root-aarch64/root-apk/bin"
+if [ ! -f "${APK_BIN_DIR}/libproot.so" ] || [ ! -f "${APK_BIN_DIR}/libproot-loader.so" ]; then
+  echo "ERROR: Expected APK proot artifacts missing in ${APK_BIN_DIR}"
+  find "${WORK_DIR}/build" -maxdepth 5 -type f 2>/dev/null | head -n 80
   exit 1
 fi
 
-cp -f "$PROOT_BIN" "${OUT_DIR}/libproot.so"
-cp -f "$LOADER_BIN" "${OUT_DIR}/libproot-loader.so"
+cp -f "${APK_BIN_DIR}/libproot.so" "${OUT_DIR}/libproot.so"
+cp -f "${APK_BIN_DIR}/libproot-loader.so" "${OUT_DIR}/libproot-loader.so"
 chmod 755 "${OUT_DIR}/libproot.so" "${OUT_DIR}/libproot-loader.so"
 
-if [ -n "$LOADER32_BIN" ]; then
-  cp -f "$LOADER32_BIN" "${OUT_DIR}/libproot-loader32.so"
+if [ -f "${APK_BIN_DIR}/libproot-loader32.so" ]; then
+  cp -f "${APK_BIN_DIR}/libproot-loader32.so" "${OUT_DIR}/libproot-loader32.so"
   chmod 755 "${OUT_DIR}/libproot-loader32.so"
 fi
 
 echo "Built and installed native proot binaries:"
 ls -lh "$OUT_DIR"
+file "${OUT_DIR}"/*.so || true
