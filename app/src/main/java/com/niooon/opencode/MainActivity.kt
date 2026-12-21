@@ -3,6 +3,9 @@ package com.niooon.opencode
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -25,6 +28,7 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -44,6 +48,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var progressBar: ProgressBar
     private lateinit var retryButton: Button
     private lateinit var toggleLogsButton: Button
+    private lateinit var copyLogsButton: Button
     private lateinit var logScroll: ScrollView
     private lateinit var logText: TextView
 
@@ -80,6 +85,7 @@ class MainActivity : AppCompatActivity() {
         progressBar = findViewById(R.id.progress_bar)
         retryButton = findViewById(R.id.retry_button)
         toggleLogsButton = findViewById(R.id.toggle_logs_button)
+        copyLogsButton = findViewById(R.id.copy_logs_button)
         logScroll = findViewById(R.id.log_scroll)
         logText = findViewById(R.id.log_text)
 
@@ -210,6 +216,10 @@ class MainActivity : AppCompatActivity() {
             if (logsExpanded) {
                 logScroll.post { logScroll.fullScroll(View.FOCUS_DOWN) }
             }
+        }
+
+        copyLogsButton.setOnClickListener {
+            copyLogsToClipboard()
         }
 
         floatingControl.setOnClickListener {
@@ -344,15 +354,30 @@ class MainActivity : AppCompatActivity() {
             typeface = Typeface.MONOSPACE
             setTextColor(Color.parseColor("#CBD5E1"))
             setBackgroundColor(Color.parseColor("#0B0F14"))
+            setTextIsSelectable(true)
             setPadding(32, 24, 32, 24)
         }
         scroll.addView(tv)
         AlertDialog.Builder(this)
             .setTitle("Runtime Logs")
             .setView(scroll)
+            .setNeutralButton(R.string.action_copy_logs) { _, _ ->
+                copyLogsToClipboard()
+            }
             .setPositiveButton(R.string.action_close, null)
             .show()
         scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    private fun copyLogsToClipboard() {
+        val text = RuntimeStateHub.logs.value.joinToString("\n")
+        if (text.isBlank()) {
+            Toast.makeText(this, "No logs to copy yet", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("OpenCode Logs", text))
+        Toast.makeText(this, "Logs copied", Toast.LENGTH_SHORT).show()
     }
 
     override fun onDestroy() {

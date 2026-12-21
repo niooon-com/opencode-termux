@@ -12,7 +12,15 @@ log_stage() {
   echo "[stage] $1"
 }
 
-mkdir -p /etc/apt/keyrings /root/workspace /root/.config/opencode /root/.local/share/opencode /opt/opencode-runtime
+echo "Kernel: $(uname -a)"
+echo "User: $(id)"
+ls -ld / /etc /root /opt /tmp || true
+
+for d in /etc/apt/keyrings /root/workspace /root/.config/opencode /root/.local/share/opencode /opt/opencode-runtime; do
+  if [ ! -d "$d" ]; then
+    mkdir -p "$d"
+  fi
+done
 
 # Ensure DNS and APT config are present inside proot
 if [ ! -s /etc/resolv.conf ]; then

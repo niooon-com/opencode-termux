@@ -42,4 +42,4 @@ The ready-to-use workflow is stored at `ci-templates/build-apk.yml` (kept outsid
 ## Third-Party Notice
 
 - Your Kotlin application, UI, bootstrap scripts, and branding are original to this project (no Termux app source code is included).
-- Native `proot` (`libproot.so` / `libproot-loader.so`) is compiled in CI from `green-green-avk/build-proot-android` (PRoot, GPLv2).
+- Native `proot` (`libproot.so` / `libproot-loader.so`) is compiled in CI from `termux/proot v5.1.107.105` (PRoot, GPLv2).

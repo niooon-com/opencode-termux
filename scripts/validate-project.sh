@@ -31,7 +31,7 @@ grep -q 'android:usesCleartextTraffic="false"' app/src/main/AndroidManifest.xml
 grep -q 'allowFileAccess = false' app/src/main/java/com/niooon/opencode/MainActivity.kt
 grep -q 'allowContentAccess = false' app/src/main/java/com/niooon/opencode/MainActivity.kt
 grep -q 'MIXED_CONTENT_NEVER_ALLOW' app/src/main/java/com/niooon/opencode/MainActivity.kt
-! grep -rnE '(ghp_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,})' app/ scripts/ ci-templates/
+! grep -rnE '(ghp_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,})' app/ scripts/ .github/
 echo "   OK: package ID com.niooon.opencode & security checks passed"
 
 echo "4. Checking Kotlin source count & brace balance..."
