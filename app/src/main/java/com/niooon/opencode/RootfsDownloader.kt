@@ -24,7 +24,8 @@ object RootfsDownloader {
     data class ReleaseAsset(val fileName: String, val sha256: String, val url: String)
 
     fun fetchLatestArm64Asset(): ReleaseAsset {
-        val body = openHttpsGet(SHA256SUMS_URL).use { conn ->
+        val body = openHttpsGet(SHA256SUMS_URL).use { wrapper ->
+            val conn = wrapper.conn
             if (conn.responseCode !in 200..299) {
                 throw IOException("Failed to fetch Ubuntu SHA256SUMS (HTTP ${conn.responseCode})")
             }
@@ -58,7 +59,8 @@ object RootfsDownloader {
         var totalBytes = -1L
         var downloaded = 0L
 
-        openHttpsGet(asset.url).use { conn ->
+        openHttpsGet(asset.url).use { wrapper ->
+            val conn = wrapper.conn
             if (conn.responseCode !in 200..299) {
                 throw IOException("Ubuntu download failed (HTTP ${conn.responseCode})")
             }
@@ -296,7 +298,7 @@ object RootfsDownloader {
         throw IOException("Too many HTTPS redirects for $urlStr")
     }
 
-    private class CloseableConnection(val conn: HttpsURLConnection) : AutoCloseable {
+    private class CloseableConnection(val conn: HttpsURLConnection) : java.io.Closeable {
         override fun close() {
             conn.disconnect()
         }
