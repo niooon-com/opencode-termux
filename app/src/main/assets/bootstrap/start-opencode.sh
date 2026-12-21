@@ -42,7 +42,18 @@ cd /root/workspace
 
 if ! command -v opencode >/dev/null 2>&1; then
   echo "opencode binary missing; reinstalling @opencode/cli..."
-  npm install --prefix /opt/opencode-runtime --no-audit --no-fund --save @opencode/cli
+  NODE_OPTIONS="--max-old-space-size=512" npm install \
+    --prefix /opt/opencode-runtime \
+    --no-audit \
+    --no-fund \
+    --no-progress \
+    --prefer-offline \
+    --fetch-retries=10 \
+    --fetch-retry-factor=2 \
+    --fetch-retry-mintimeout=2000 \
+    --fetch-retry-maxtimeout=30000 \
+    --fetch-timeout=60000 \
+    --save @opencode/cli
   ln -sf /opt/opencode-runtime/node_modules/.bin/opencode /usr/local/bin/opencode
 fi
 

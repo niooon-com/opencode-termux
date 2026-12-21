@@ -9,6 +9,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.InterruptedIOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
@@ -20,8 +21,21 @@ object RootfsDownloader {
     private const val SHA256SUMS_URL = "${RELEASE_BASE_URL}SHA256SUMS"
     private val ARM64_TARBALL_REGEX =
         Regex("""^([0-9a-fA-F]{64})\s+\*?(ubuntu-base-24\.04(?:\.\d+)?-base-arm64\.tar\.gz)$""")
+    private val CONTENT_RANGE_REGEX =
+        Regex("""^bytes\s+\d+-\d+/(\d+)$""", RegexOption.IGNORE_CASE)
+
+    class ChecksumMismatchException(message: String) : SecurityException(message)
 
     data class ReleaseAsset(val fileName: String, val sha256: String, val url: String)
+
+    fun metaFileFor(destFile: File): File {
+        return File(destFile.parentFile, "${destFile.name}.meta")
+    }
+
+    fun deletePartialAndMeta(destFile: File) {
+        destFile.delete()
+        metaFileFor(destFile).delete()
+    }
 
     fun fetchLatestArm64Asset(): ReleaseAsset {
         val body = openHttpsGet(SHA256SUMS_URL).use { wrapper ->
@@ -45,38 +59,122 @@ object RootfsDownloader {
             ?: throw IOException("Could not find ubuntu-base-24.04 arm64 tarball in SHA256SUMS")
     }
 
+    /**
+     * Downloads the Ubuntu base archive with HTTP Range resume support and verifies SHA-256 over
+     * the full file on completion. Partial data is preserved on transient network errors so the
+     * next call resumes from where it stopped; only an explicit checksum mismatch deletes it.
+     */
     fun downloadAndVerify(
         asset: ReleaseAsset,
         destFile: File,
-        onProgress: (percent: Int, downloadedMb: Long, totalMb: Long) -> Unit
+        isCancelled: () -> Boolean = { false },
+        onProgress: (percent: Int, downloadedMb: Long, totalMb: Long, resumed: Boolean) -> Unit
     ) {
         destFile.parentFile?.mkdirs()
+        val metaFile = metaFileFor(destFile)
+        val expectedMeta = "${asset.fileName}\n${asset.sha256.lowercase()}\n"
+
+        // Discard stale partial archive if it belongs to a different Ubuntu release or checksum.
         if (destFile.exists()) {
-            destFile.delete()
+            val existingMeta = runCatching { metaFile.readText(Charsets.UTF_8) }.getOrDefault("")
+            if (existingMeta != expectedMeta) {
+                destFile.delete()
+                metaFile.writeText(expectedMeta, Charsets.UTF_8)
+            }
+        } else {
+            metaFile.writeText(expectedMeta, Charsets.UTF_8)
         }
 
-        val digest = MessageDigest.getInstance("SHA-256")
-        var totalBytes = -1L
-        var downloaded = 0L
+        var existingBytes = if (destFile.exists()) destFile.length() else 0L
 
-        openHttpsGet(asset.url).use { wrapper ->
-            val conn = wrapper.conn
-            if (conn.responseCode !in 200..299) {
-                throw IOException("Ubuntu download failed (HTTP ${conn.responseCode})")
+        // If a previous download finished right before verification/crash, skip re-downloading.
+        if (existingBytes > 0L) {
+            val existingSha = computeSha256(destFile, isCancelled)
+            if (existingSha.equals(asset.sha256, ignoreCase = true)) {
+                val mb = existingBytes / (1024L * 1024L)
+                onProgress(100, mb, mb, true)
+                return
             }
-            totalBytes = conn.contentLengthLong
+        }
+
+        var resumed = false
+        var totalBytes = -1L
+        var downloaded = existingBytes
+
+        openHttpsGet(asset.url, rangeStart = if (existingBytes > 0L) existingBytes else null).use { wrapper ->
+            val conn = wrapper.conn
+            val code = conn.responseCode
+
+            val appendMode = when (code) {
+                HttpURLConnection.HTTP_PARTIAL -> {
+                    resumed = existingBytes > 0L
+                    val contentRangeTotal = parseContentRangeTotal(conn.getHeaderField("Content-Range"))
+                    totalBytes = when {
+                        contentRangeTotal > 0L -> contentRangeTotal
+                        conn.contentLengthLong > 0L -> existingBytes + conn.contentLengthLong
+                        else -> -1L
+                    }
+                    true
+                }
+
+                HttpURLConnection.HTTP_OK -> {
+                    // Server ignored Range or file started fresh; restart cleanly.
+                    resumed = false
+                    existingBytes = 0L
+                    downloaded = 0L
+                    totalBytes = conn.contentLengthLong
+                    false
+                }
+
+                416 -> {
+                    // Requested range is at or past end-of-file; verify existing file first.
+                    val checkSha = computeSha256(destFile, isCancelled)
+                    if (checkSha.equals(asset.sha256, ignoreCase = true)) {
+                        val mb = destFile.length() / (1024L * 1024L)
+                        onProgress(100, mb, mb, true)
+                        return
+                    }
+                    deletePartialAndMeta(destFile)
+                    throw IOException("Partial Ubuntu download was out of range; restarting cleanly.")
+                }
+
+                else -> {
+                    // Preserve partial file so next retry can resume from existingBytes.
+                    throw IOException("Ubuntu download interrupted (HTTP $code)")
+                }
+            }
+
+            if (totalBytes > 0L && downloaded > 0L) {
+                val initPct = ((downloaded * 100L) / totalBytes).toInt().coerceIn(0, 99)
+                onProgress(
+                    initPct,
+                    downloaded / (1024L * 1024L),
+                    totalBytes / (1024L * 1024L),
+                    resumed
+                )
+            }
+
             val buffer = ByteArray(64 * 1024)
             var lastReportedPct = -1
+            var unflushedBytes = 0L
 
             conn.inputStream.use { input ->
-                FileOutputStream(destFile).use { output ->
+                FileOutputStream(destFile, appendMode).use { output ->
                     while (true) {
+                        if (isCancelled()) {
+                            output.flush()
+                            throw InterruptedIOException("Download cancelled")
+                        }
                         val read = input.read(buffer)
                         if (read <= 0) break
                         output.write(buffer, 0, read)
-                        digest.update(buffer, 0, read)
                         downloaded += read
-                        val pct = if (totalBytes > 0) {
+                        unflushedBytes += read
+                        if (unflushedBytes >= 512 * 1024L) {
+                            output.flush()
+                            unflushedBytes = 0L
+                        }
+                        val pct = if (totalBytes > 0L) {
                             ((downloaded * 100L) / totalBytes).toInt().coerceIn(0, 100)
                         } else {
                             0
@@ -86,21 +184,50 @@ object RootfsDownloader {
                             onProgress(
                                 pct,
                                 downloaded / (1024L * 1024L),
-                                if (totalBytes > 0) totalBytes / (1024L * 1024L) else -1L
+                                if (totalBytes > 0L) totalBytes / (1024L * 1024L) else -1L,
+                                resumed
                             )
                         }
                     }
+                    output.flush()
                 }
             }
         }
 
-        val actualSha256 = digest.digest().joinToString("") { "%02x".format(it) }
+        if (totalBytes > 0L && downloaded < totalBytes) {
+            // Preserve partial file so next retry resumes cleanly from downloaded offset.
+            throw IOException("Ubuntu download ended early (${downloaded / (1024L * 1024L)} MB / ${totalBytes / (1024L * 1024L)} MB)")
+        }
+
+        val actualSha256 = computeSha256(destFile, isCancelled)
         if (!actualSha256.equals(asset.sha256, ignoreCase = true)) {
-            destFile.delete()
-            throw SecurityException(
+            deletePartialAndMeta(destFile)
+            throw ChecksumMismatchException(
                 "Ubuntu rootfs SHA-256 verification failed (expected ${asset.sha256.take(12)}..., got ${actualSha256.take(12)}...)"
             )
         }
+    }
+
+    private fun computeSha256(file: File, isCancelled: () -> Boolean): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(64 * 1024)
+        FileInputStream(file).use { input ->
+            while (true) {
+                if (isCancelled()) {
+                    throw InterruptedIOException("Checksum check cancelled")
+                }
+                val read = input.read(buffer)
+                if (read <= 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun parseContentRangeTotal(header: String?): Long {
+        if (header.isNullOrBlank()) return -1L
+        val m = CONTENT_RANGE_REGEX.matchEntire(header.trim()) ?: return -1L
+        return m.groupValues[1].toLongOrNull() ?: -1L
     }
 
     fun extractTarGzSafely(
@@ -214,6 +341,7 @@ object RootfsDownloader {
     fun configureUbuntuBaseline(rootfsDir: File) {
         val dirs = listOf(
             "dev", "proc", "sys", "tmp", "var/tmp", "etc", "etc/apt/apt.conf.d",
+            "var/lib/apt/lists/partial", "var/cache/apt/archives/partial",
             "root", "root/workspace", "root/.config/opencode", "root/.local/share/opencode",
             "opt/opencode-runtime"
         )
@@ -232,7 +360,23 @@ object RootfsDownloader {
             Charsets.UTF_8
         )
         File(rootfsDir, "etc/apt/apt.conf.d/99opencode-proot").writeText(
-            "APT::Sandbox::User \"root\";\nAcquire::Retries \"3\";\n",
+            buildString {
+                appendLine("APT::Sandbox::User \"root\";")
+                appendLine("APT::Get::Fix-Broken \"true\";")
+                appendLine("APT::Install-Recommends \"false\";")
+                appendLine("APT::Install-Suggests \"false\";")
+                appendLine("Acquire::Retries \"10\";")
+                appendLine("Acquire::Retries::Delay::Maximum \"15\";")
+                appendLine("Acquire::http::Timeout \"60\";")
+                appendLine("Acquire::https::Timeout \"60\";")
+                appendLine("Acquire::http::Pipeline-Depth \"0\";")
+                appendLine("Acquire::Queue-Mode \"access\";")
+                appendLine("Acquire::Languages \"none\";")
+                appendLine("Dpkg::Options {")
+                appendLine("   \"--force-confdef\";")
+                appendLine("   \"--force-confold\";")
+                appendLine("};")
+            },
             Charsets.UTF_8
         )
     }
@@ -261,7 +405,7 @@ object RootfsDownloader {
         }
     }
 
-    private fun openHttpsGet(urlStr: String): CloseableConnection {
+    private fun openHttpsGet(urlStr: String, rangeStart: Long? = null): CloseableConnection {
         var currentUrl = urlStr
         var redirects = 0
         while (redirects < 6) {
@@ -272,9 +416,13 @@ object RootfsDownloader {
             val conn = parsed.openConnection() as HttpsURLConnection
             conn.instanceFollowRedirects = false
             conn.connectTimeout = 20_000
-            conn.readTimeout = 60_000
+            conn.readTimeout = 45_000
             conn.requestMethod = "GET"
             conn.setRequestProperty("User-Agent", "OpenCodeMobile/0.1 (Android arm64)")
+            conn.setRequestProperty("Accept-Encoding", "identity")
+            if (rangeStart != null && rangeStart > 0L) {
+                conn.setRequestProperty("Range", "bytes=$rangeStart-")
+            }
             conn.connect()
             val code = conn.responseCode
             if (code in listOf(

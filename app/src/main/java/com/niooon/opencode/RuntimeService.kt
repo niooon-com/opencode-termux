@@ -8,6 +8,8 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
@@ -23,6 +25,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.BufferedReader
 import java.io.InputStreamReader
+import java.io.InterruptedIOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.atomic.AtomicBoolean
@@ -153,6 +156,7 @@ class RuntimeService : Service() {
             } catch (ce: CancellationException) {
                 throw ce
             } catch (t: Throwable) {
+                if (stopRequested) return@launch
                 val msg = RuntimeStateHub.redact(t.message ?: t.javaClass.simpleName)
                 RuntimeStateHub.log("ERROR: $msg")
                 RuntimeStateHub.updateState(
@@ -174,6 +178,203 @@ class RuntimeService : Service() {
         ensureSupervisorStarted()
     }
 
+    private fun isNetworkAvailable(): Boolean {
+        return try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val network = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(network) ?: return false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        } catch (_: Throwable) {
+            // If ConnectivityManager cannot be queried, allow the real network call to decide.
+            true
+        }
+    }
+
+    private suspend fun waitForNetwork(onWaiting: (String) -> Unit) {
+        if (isNetworkAvailable()) return
+        val msg = "Waiting for internet connection to resume..."
+        RuntimeStateHub.log(msg)
+        onWaiting(msg)
+        updateNotification("Waiting for network...")
+        while (serviceScope.isActive && !stopRequested && !isNetworkAvailable()) {
+            delay(2_000L)
+        }
+        if (serviceScope.isActive && !stopRequested) {
+            RuntimeStateHub.log("Internet connection detected. Resuming automatically...")
+        }
+    }
+
+    private suspend fun downloadAndPrepareRootfsResumable() {
+        var attempt = 0
+        var checksumFailures = 0
+        var cachedAsset: RootfsDownloader.ReleaseAsset? = null
+
+        while (serviceScope.isActive && !stopRequested) {
+            attempt++
+            try {
+                waitForNetwork { msg ->
+                    RuntimeStateHub.updateState(RuntimeState.Checking(msg))
+                }
+                if (stopRequested || !serviceScope.isActive) return
+
+                val asset = cachedAsset ?: run {
+                    RuntimeStateHub.updateState(
+                        RuntimeState.Checking(
+                            if (attempt == 1) "Checking Ubuntu 24.04 arm64 release..."
+                            else "Reconnecting to Ubuntu release server (attempt $attempt/$MAX_DOWNLOAD_ATTEMPTS)..."
+                        )
+                    )
+                    RuntimeStateHub.log("Fetching Ubuntu 24.04 SHA256SUMS...")
+                    updateNotification("Checking Ubuntu 24.04...")
+                    val fetched = RootfsDownloader.fetchLatestArm64Asset()
+                    RuntimeStateHub.log("Selected ${fetched.fileName}")
+                    cachedAsset = fetched
+                    fetched
+                }
+
+                updateNotification("Downloading Ubuntu 24.04...")
+                val existingBytes = if (paths.rootfsArchiveFile.exists()) paths.rootfsArchiveFile.length() else 0L
+                if (existingBytes > 0L) {
+                    RuntimeStateHub.log("Resuming Ubuntu download from ${existingBytes / (1024L * 1024L)} MB...")
+                }
+
+                RootfsDownloader.downloadAndVerify(
+                    asset = asset,
+                    destFile = paths.rootfsArchiveFile,
+                    isCancelled = { stopRequested || !serviceScope.isActive }
+                ) { pct, dlMb, totalMb, resumed ->
+                    val prefix = if (resumed) "Resumed · " else ""
+                    val detail = if (totalMb > 0) {
+                        "${prefix}$dlMb MB / $totalMb MB · SHA-256 verified on finish"
+                    } else {
+                        "${prefix}$dlMb MB"
+                    }
+                    RuntimeStateHub.updateState(RuntimeState.DownloadingRootfs(pct, detail))
+                }
+                RuntimeStateHub.log("Ubuntu rootfs SHA-256 verified.")
+
+                RuntimeStateHub.updateState(RuntimeState.ExtractingRootfs(0, "Unpacking Ubuntu filesystem..."))
+                updateNotification("Extracting Ubuntu rootfs...")
+                RootfsDownloader.extractTarGzSafely(paths.rootfsArchiveFile, paths.rootfsDir) { pct, entries ->
+                    RuntimeStateHub.updateState(
+                        RuntimeState.ExtractingRootfs(pct, "$entries entries extracted")
+                    )
+                }
+                RootfsDownloader.deletePartialAndMeta(paths.rootfsArchiveFile)
+                RootfsDownloader.configureUbuntuBaseline(paths.rootfsDir)
+                paths.rootfsReadyStamp.parentFile?.mkdirs()
+                paths.rootfsReadyStamp.writeText(asset.fileName + "\n", Charsets.UTF_8)
+                RuntimeStateHub.log("Ubuntu rootfs ready.")
+                return
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (iioe: InterruptedIOException) {
+                if (stopRequested || !serviceScope.isActive) return
+                if (attempt >= MAX_DOWNLOAD_ATTEMPTS) throw iioe
+                val delayMs = DOWNLOAD_RETRY_BACKOFF_MS[(attempt - 1).coerceAtMost(DOWNLOAD_RETRY_BACKOFF_MS.lastIndex)]
+                RuntimeStateHub.log("Ubuntu download stalled (${iioe.message ?: "timeout"}). Auto-resuming in ${delayMs / 1000L}s...")
+                RuntimeStateHub.updateState(
+                    RuntimeState.Checking("Connection paused — auto-resuming download (${attempt}/$MAX_DOWNLOAD_ATTEMPTS)...")
+                )
+                updateNotification("Auto-resuming Ubuntu download...")
+                delay(delayMs)
+            } catch (cme: RootfsDownloader.ChecksumMismatchException) {
+                checksumFailures++
+                if (checksumFailures >= 2 || attempt >= MAX_DOWNLOAD_ATTEMPTS) throw cme
+                RuntimeStateHub.log("Downloaded archive checksum mismatch; restarting download cleanly...")
+                RuntimeStateHub.updateState(
+                    RuntimeState.Checking("Checksum mismatch — re-downloading cleanly...")
+                )
+                cachedAsset = null
+                delay(3_000L)
+            } catch (se: SecurityException) {
+                // Non-HTTPS redirect or traversal protection error — never auto-retry.
+                throw se
+            } catch (t: Throwable) {
+                if (stopRequested || !serviceScope.isActive) return
+                if (attempt >= MAX_DOWNLOAD_ATTEMPTS) throw t
+                val delayMs = DOWNLOAD_RETRY_BACKOFF_MS[(attempt - 1).coerceAtMost(DOWNLOAD_RETRY_BACKOFF_MS.lastIndex)]
+                val reason = RuntimeStateHub.redact(t.message ?: t.javaClass.simpleName)
+                RuntimeStateHub.log("Download hiccup ($reason). Keeping partial file and auto-resuming in ${delayMs / 1000L}s...")
+                RuntimeStateHub.updateState(
+                    RuntimeState.Checking("Network hiccup — auto-resuming download (${attempt}/$MAX_DOWNLOAD_ATTEMPTS)...")
+                )
+                updateNotification("Auto-resuming Ubuntu download...")
+                delay(delayMs)
+            }
+        }
+    }
+
+    private suspend fun runBootstrapScriptWithAutoRecovery() {
+        var attempt = 0
+        while (serviceScope.isActive && !stopRequested) {
+            attempt++
+            waitForNetwork { msg ->
+                RuntimeStateHub.updateState(RuntimeState.InstallingTools(msg))
+            }
+            if (stopRequested || !serviceScope.isActive) return
+
+            val statusLabel = if (attempt == 1) {
+                "Installing Node.js 22, Git, GitHub CLI & OpenCode..."
+            } else {
+                "Auto-repairing & resuming setup (attempt $attempt/$MAX_SETUP_ATTEMPTS)..."
+            }
+            RuntimeStateHub.updateState(RuntimeState.InstallingTools(statusLabel))
+            updateNotification(if (attempt == 1) "Installing tools inside Ubuntu..." else "Auto-resuming setup...")
+            RuntimeStateHub.log(
+                if (attempt == 1) "Running Ubuntu bootstrap script..."
+                else "Auto-resuming Ubuntu bootstrap script (attempt $attempt/$MAX_SETUP_ATTEMPTS)..."
+            )
+
+            val exitCode = try {
+                runBlockingProotScript(
+                    scriptPathInGuest = "/opt/opencode-scripts/runtime-setup.sh",
+                    extraEnv = mapOf("OPENCODE_BOOTSTRAP_VERSION" to RuntimePaths.BOOTSTRAP_VERSION)
+                ) { line ->
+                    RuntimeStateHub.log(line)
+                    if (line.startsWith("[stage]")) {
+                        val stageMsg = line.removePrefix("[stage]").trim()
+                        RuntimeStateHub.updateState(RuntimeState.InstallingTools(stageMsg))
+                        updateNotification(stageMsg)
+                    }
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                if (stopRequested || !serviceScope.isActive) return
+                val reason = RuntimeStateHub.redact(t.message ?: t.javaClass.simpleName)
+                RuntimeStateHub.log("Bootstrap runner interrupted: $reason")
+                -1
+            }
+
+            if (stopRequested || !serviceScope.isActive) return
+
+            if (exitCode == 0) {
+                RuntimeStateHub.log("All Ubuntu tools & OpenCode installed successfully.")
+                return
+            }
+
+            if (attempt >= MAX_SETUP_ATTEMPTS) {
+                throw IllegalStateException(
+                    "Ubuntu setup could not complete after $attempt automatic attempts (last exit code $exitCode). Check logs for details."
+                )
+            }
+
+            val delayMs = SETUP_RETRY_BACKOFF_MS[(attempt - 1).coerceAtMost(SETUP_RETRY_BACKOFF_MS.lastIndex)]
+            val reasonHint = when (exitCode) {
+                137 -> "Android stopped a background step"
+                100 -> "package manager was interrupted"
+                else -> "exit code $exitCode"
+            }
+            RuntimeStateHub.log("Setup interrupted ($reasonHint). Auto-repairing and continuing in ${delayMs / 1000L}s...")
+            RuntimeStateHub.updateState(
+                RuntimeState.InstallingTools("Interrupted ($reasonHint) — auto-resuming in ${delayMs / 1000L}s...")
+            )
+            updateNotification("Auto-resuming setup...")
+            delay(delayMs)
+        }
+    }
+
     private suspend fun bootstrapAndSupervise() {
         paths.ensureBaseDirs()
 
@@ -190,63 +391,20 @@ class RuntimeService : Service() {
         // Copy latest bundled shell scripts on every start so upgrades take effect immediately.
         installAssetsScripts()
 
-        // Step 1: Ubuntu 24.04 Base rootfs (download + SHA-256 verify + safe extract)
+        // Step 1: Ubuntu 24.04 Base rootfs (resumable download + SHA-256 verify + safe extract)
         if (!paths.rootfsReadyStamp.exists()) {
-            RuntimeStateHub.updateState(RuntimeState.Checking("Checking Ubuntu 24.04 arm64 release..."))
-            RuntimeStateHub.log("Fetching Ubuntu 24.04 SHA256SUMS...")
-            updateNotification("Downloading Ubuntu 24.04...")
-
-            val asset = RootfsDownloader.fetchLatestArm64Asset()
-            RuntimeStateHub.log("Selected ${asset.fileName}")
-
-            RootfsDownloader.downloadAndVerify(asset, paths.rootfsArchiveFile) { pct, dlMb, totalMb ->
-                val detail = if (totalMb > 0) "$dlMb MB / $totalMb MB · SHA-256 verified on finish" else "$dlMb MB"
-                RuntimeStateHub.updateState(RuntimeState.DownloadingRootfs(pct, detail))
-            }
-            RuntimeStateHub.log("Ubuntu rootfs SHA-256 verified.")
-
-            RuntimeStateHub.updateState(RuntimeState.ExtractingRootfs(0, "Unpacking Ubuntu filesystem..."))
-            updateNotification("Extracting Ubuntu rootfs...")
-            RootfsDownloader.extractTarGzSafely(paths.rootfsArchiveFile, paths.rootfsDir) { pct, entries ->
-                RuntimeStateHub.updateState(
-                    RuntimeState.ExtractingRootfs(pct, "$entries entries extracted")
-                )
-            }
-            paths.rootfsArchiveFile.delete()
-            RootfsDownloader.configureUbuntuBaseline(paths.rootfsDir)
-            paths.rootfsReadyStamp.parentFile?.mkdirs()
-            paths.rootfsReadyStamp.writeText(asset.fileName + "\n", Charsets.UTF_8)
-            RuntimeStateHub.log("Ubuntu rootfs ready.")
+            downloadAndPrepareRootfsResumable()
+            if (stopRequested || !serviceScope.isActive) return
         } else {
             RootfsDownloader.configureUbuntuBaseline(paths.rootfsDir)
         }
 
-        // Step 2: Install git, gh, python3, Node.js 22 LTS, and @opencode/cli inside Ubuntu
+        // Step 2: Install git, gh, python3, Node.js 22 LTS, and @opencode/cli inside Ubuntu (auto-healing + resumable)
         val stampMatches = paths.bootstrapStamp.exists() &&
             paths.bootstrapStamp.readText(Charsets.UTF_8).trim() == RuntimePaths.BOOTSTRAP_VERSION
         if (!stampMatches) {
-            RuntimeStateHub.updateState(
-                RuntimeState.InstallingTools("Installing Node.js 22, Git, GitHub CLI & OpenCode...")
-            )
-            updateNotification("Installing tools inside Ubuntu...")
-            RuntimeStateHub.log("Running Ubuntu bootstrap script...")
-
-            val exitCode = runBlockingProotScript(
-                scriptPathInGuest = "/opt/opencode-scripts/runtime-setup.sh",
-                extraEnv = mapOf("OPENCODE_BOOTSTRAP_VERSION" to RuntimePaths.BOOTSTRAP_VERSION)
-            ) { line ->
-                RuntimeStateHub.log(line)
-                if (line.startsWith("[stage]")) {
-                    val stageMsg = line.removePrefix("[stage]").trim()
-                    RuntimeStateHub.updateState(RuntimeState.InstallingTools(stageMsg))
-                    updateNotification(stageMsg)
-                }
-            }
-
-            if (exitCode != 0) {
-                throw IllegalStateException("Ubuntu setup script exited with code $exitCode. Check logs for details.")
-            }
-            RuntimeStateHub.log("All Ubuntu tools & OpenCode installed successfully.")
+            runBootstrapScriptWithAutoRecovery()
+            if (stopRequested || !serviceScope.isActive) return
         }
 
         // Step 3: Supervise OpenCode server with bounded auto-restart backoff
@@ -335,8 +493,8 @@ class RuntimeService : Service() {
     private fun installAssetsScripts() {
         val setup = assets.open("bootstrap/runtime-setup.sh").bufferedReader(Charsets.UTF_8).readText()
         val start = assets.open("bootstrap/start-opencode.sh").bufferedReader(Charsets.UTF_8).readText()
-        prootRunner.installBundledScript(paths.setupScriptFile, setup)
         val proxy = assets.open("bootstrap/local-proxy.mjs").bufferedReader(Charsets.UTF_8).readText()
+        prootRunner.installBundledScript(paths.setupScriptFile, setup)
         prootRunner.installBundledScript(paths.startServerScriptFile, start)
         prootRunner.installBundledScript(paths.localProxyScriptFile, proxy)
     }
@@ -399,6 +557,11 @@ class RuntimeService : Service() {
     companion object {
         private const val CHANNEL_ID = "opencode_runtime_channel"
         private const val NOTIFICATION_ID = 4096
+
+        private const val MAX_DOWNLOAD_ATTEMPTS = 12
+        private const val MAX_SETUP_ATTEMPTS = 10
+        private val DOWNLOAD_RETRY_BACKOFF_MS = longArrayOf(2_000L, 4_000L, 6_000L, 10_000L, 15_000L, 20_000L, 30_000L)
+        private val SETUP_RETRY_BACKOFF_MS = longArrayOf(3_000L, 5_000L, 8_000L, 12_000L, 15_000L, 20_000L, 25_000L, 30_000L)
 
         const val ACTION_START = "com.niooon.opencode.action.START"
         const val ACTION_STOP = "com.niooon.opencode.action.STOP"
