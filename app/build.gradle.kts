@@ -1,7 +1,20 @@
+import java.io.File
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
+
+val signingKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
+val signingKeystorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+val signingKeyAlias = System.getenv("ANDROID_KEY_ALIAS")
+val signingKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+val hasFixedSigning =
+    !signingKeystorePath.isNullOrBlank() &&
+    File(signingKeystorePath).isFile &&
+    !signingKeystorePassword.isNullOrBlank() &&
+    !signingKeyAlias.isNullOrBlank() &&
+    !signingKeyPassword.isNullOrBlank()
 
 android {
     namespace = "com.niooon.opencode"
@@ -11,11 +24,26 @@ android {
         applicationId = "com.niooon.opencode"
         minSdk = 26
         targetSdk = 34
-        versionCode = 5
-        versionName = "0.1.4"
+        versionCode = 6
+        versionName = "0.1.5"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
+        }
+    }
+
+    signingConfigs {
+        if (hasFixedSigning) {
+            create("opencodeFixed") {
+                storeFile = File(signingKeystorePath!!)
+                storeType = "PKCS12"
+                storePassword = signingKeystorePassword
+                keyAlias = signingKeyAlias
+                keyPassword = signingKeyPassword
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+            }
         }
     }
 
@@ -23,9 +51,15 @@ android {
         debug {
             applicationIdSuffix = ""
             isDebuggable = true
+            if (hasFixedSigning) {
+                signingConfig = signingConfigs.getByName("opencodeFixed")
+            }
         }
         release {
             isMinifyEnabled = false
+            if (hasFixedSigning) {
+                signingConfig = signingConfigs.getByName("opencodeFixed")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
