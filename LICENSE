@@ -19,11 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
----
-
-Note: This MIT License covers the original Android application code, UI assets,
-bootstrap scripts, and CI workflows in this repository. Third-party components
-compiled or downloaded during build or first launch (including PRoot under
-GPLv2 and libtalloc under LGPL-3.0-or-later) remain under their respective
-licenses. See THIRD_PARTY_NOTICES.md for full details.

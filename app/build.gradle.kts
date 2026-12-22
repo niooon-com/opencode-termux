@@ -24,8 +24,8 @@ android {
         applicationId = "com.niooon.opencode"
         minSdk = 26
         targetSdk = 34
-        versionCode = 6
-        versionName = "0.1.5"
+        versionCode = 7
+        versionName = "0.1.6"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -56,7 +56,9 @@ android {
             }
         }
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            isDebuggable = false
             if (hasFixedSigning) {
                 signingConfig = signingConfigs.getByName("opencodeFixed")
             }

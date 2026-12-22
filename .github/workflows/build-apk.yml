@@ -85,13 +85,13 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: gradle assembleDebug --no-daemon --stacktrace
+        run: gradle assembleRelease --no-daemon --stacktrace
 
       - name: Verify APK signature certificate
         run: |
           set -euo pipefail
           APKSIGNER="${ANDROID_SDK_ROOT}/build-tools/35.0.0/apksigner"
-          "$APKSIGNER" verify --verbose --print-certs app/build/outputs/apk/debug/app-debug.apk
+          "$APKSIGNER" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
 
       - name: Remove temporary signing keystore
         if: always()
@@ -100,8 +100,8 @@ jobs:
       - name: Upload OpenCode APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: opencode-mobile-arm64-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: opencode-mobile-arm64-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
 
   publish-release:
@@ -114,7 +114,7 @@ jobs:
       - name: Download signed APK artifact
         uses: actions/download-artifact@v4
         with:
-          name: opencode-mobile-arm64-debug-apk
+          name: opencode-mobile-arm64-release-apk
           path: dist
 
       - name: Prepare release assets & checksums
@@ -123,7 +123,7 @@ jobs:
         run: |
           set -euo pipefail
           APK_NAME="opencode-mobile-${TAG}-arm64.apk"
-          mv dist/app-debug.apk "dist/${APK_NAME}"
+          mv dist/app-release.apk "dist/${APK_NAME}"
           (cd dist && sha256sum "${APK_NAME}" > SHA256SUMS.txt)
           ls -lh dist/
           cat dist/SHA256SUMS.txt

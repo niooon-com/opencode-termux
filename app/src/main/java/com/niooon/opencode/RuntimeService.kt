@@ -69,6 +69,18 @@ class RuntimeService : Service() {
                 return START_STICKY
             }
 
+            ACTION_REPAIR -> {
+                stopRequested = false
+                runCatching {
+                    if (paths.bootstrapStamp.exists()) {
+                        paths.bootstrapStamp.delete()
+                    }
+                }
+                RuntimeStateHub.log("Repair requested by user — re-running self-healing Ubuntu setup (workspace preserved).")
+                restartSupervisor()
+                return START_STICKY
+            }
+
             else -> {
                 stopRequested = false
                 startForegroundSafe("Preparing Ubuntu & OpenCode...")
@@ -566,6 +578,7 @@ class RuntimeService : Service() {
         const val ACTION_START = "com.niooon.opencode.action.START"
         const val ACTION_STOP = "com.niooon.opencode.action.STOP"
         const val ACTION_RESTART = "com.niooon.opencode.action.RESTART"
+        const val ACTION_REPAIR = "com.niooon.opencode.action.REPAIR"
 
         fun start(context: Context) {
             val intent = Intent(context, RuntimeService::class.java).setAction(ACTION_START)
@@ -578,6 +591,15 @@ class RuntimeService : Service() {
 
         fun restart(context: Context) {
             val intent = Intent(context, RuntimeService::class.java).setAction(ACTION_RESTART)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        }
+
+        fun repair(context: Context) {
+            val intent = Intent(context, RuntimeService::class.java).setAction(ACTION_REPAIR)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)
             } else {

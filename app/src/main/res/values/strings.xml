@@ -10,6 +10,10 @@
     <string name="action_copy_logs">Copy Logs</string>
     <string name="action_reload">Reload UI</string>
     <string name="action_restart">Restart Runtime</string>
+    <string name="action_battery">Battery</string>
+    <string name="action_clear_cache">Clear Cache</string>
+    <string name="action_repair">Repair Setup</string>
+    <string name="action_check_updates">Updates</string>
     <string name="action_close">Close</string>
     <string name="controls_desc">Open runtime controls</string>
 </resources>

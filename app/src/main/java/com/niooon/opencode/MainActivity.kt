@@ -30,6 +30,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
@@ -42,8 +43,10 @@ import androidx.browser.customtabs.CustomTabColorSchemeParams
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : AppCompatActivity() {
 
@@ -51,6 +54,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var bootstrapOverlay: LinearLayout
     private lateinit var floatingControl: FrameLayout
     private lateinit var floatingStatusDot: View
+    private lateinit var floatingUpdateDot: View
     private lateinit var statusText: TextView
     private lateinit var detailText: TextView
     private lateinit var progressBar: ProgressBar
@@ -66,6 +70,9 @@ class MainActivity : AppCompatActivity() {
     private var webViewLoadedUrl: String? = null
     private var logsExpanded = false
     private var currentRuntimeState: RuntimeState = RuntimeState.Idle
+    private var availableUpdate: UpdateChecker.Result.Available? = null
+    private var updateCheckSummary: String = "v${BuildConfig.VERSION_NAME} · Tap to check"
+    private var updateCheckInFlight = false
 
     private val runtimePermissionsLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -101,6 +108,7 @@ class MainActivity : AppCompatActivity() {
         bootstrapOverlay = findViewById(R.id.bootstrap_overlay)
         floatingControl = findViewById(R.id.floating_control)
         floatingStatusDot = findViewById(R.id.floating_status_dot)
+        floatingUpdateDot = findViewById(R.id.floating_update_dot)
         statusText = findViewById(R.id.status_text)
         detailText = findViewById(R.id.detail_text)
         progressBar = findViewById(R.id.progress_bar)
@@ -127,6 +135,7 @@ class MainActivity : AppCompatActivity() {
 
         observeRuntimeState()
         RuntimeService.start(this)
+        checkForUpdatesAsync(userInitiated = false)
     }
 
     private fun hasCameraPermission(): Boolean {
@@ -412,6 +421,62 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun checkForUpdatesAsync(userInitiated: Boolean, onUpdated: (() -> Unit)? = null) {
+        if (updateCheckInFlight) return
+        updateCheckInFlight = true
+        if (userInitiated) {
+            updateCheckSummary = "Checking GitHub..."
+            onUpdated?.invoke()
+        }
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                UpdateChecker.checkForUpdate(BuildConfig.VERSION_NAME)
+            }
+            updateCheckInFlight = false
+            when (result) {
+                is UpdateChecker.Result.Available -> {
+                    availableUpdate = result
+                    updateCheckSummary = "v${result.latestVersion} available"
+                    floatingUpdateDot.visibility = View.VISIBLE
+                    floatingControl.alpha = 0.72f
+                    if (userInitiated) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "Update v${result.latestVersion} is available!",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+
+                is UpdateChecker.Result.UpToDate -> {
+                    availableUpdate = null
+                    updateCheckSummary = "v${result.currentVersion} · Up to date"
+                    floatingUpdateDot.visibility = View.GONE
+                    floatingControl.alpha = 0.38f
+                    if (userInitiated) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "You are on the latest version (v${result.currentVersion})",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+
+                is UpdateChecker.Result.Failed -> {
+                    updateCheckSummary = "Tap to retry check"
+                    if (userInitiated) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "Could not check updates right now",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            }
+            onUpdated?.invoke()
+        }
+    }
+
     private fun showRuntimeDialog() {
         val dialog = Dialog(this)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -422,6 +487,13 @@ class MainActivity : AppCompatActivity() {
         val statusLabel = view.findViewById<TextView>(R.id.dialog_status_label)
         val statusDot = view.findViewById<View>(R.id.dialog_status_dot)
         val statusBadge = view.findViewById<LinearLayout>(R.id.dialog_status_badge)
+        val updateBanner = view.findViewById<LinearLayout>(R.id.update_banner)
+        val updateBannerTitle = view.findViewById<TextView>(R.id.update_banner_title)
+        val updateBannerSubtitle = view.findViewById<TextView>(R.id.update_banner_subtitle)
+        val batteryStatusText = view.findViewById<TextView>(R.id.battery_status_text)
+        val batteryIconChip = view.findViewById<FrameLayout>(R.id.battery_icon_chip)
+        val batteryIcon = view.findViewById<ImageView>(R.id.battery_icon)
+        val updateCheckSubtitle = view.findViewById<TextView>(R.id.update_check_subtitle)
 
         subtitle.text = "Ubuntu 24.04 · arm64 · v${BuildConfig.VERSION_NAME}"
         val (labelText, accentHex, bgHex, borderHex) = when (currentRuntimeState) {
@@ -438,6 +510,40 @@ class MainActivity : AppCompatActivity() {
             setStroke((1 * resources.displayMetrics.density).toInt(), Color.parseColor(borderHex))
         }
 
+        fun refreshDynamicCards() {
+            val update = availableUpdate
+            if (update != null) {
+                updateBanner.visibility = View.VISIBLE
+                updateBannerTitle.text = "Update Available · v${update.latestVersion}"
+                updateBannerSubtitle.text = "Same signature · updates directly"
+                updateBanner.setOnClickListener {
+                    if (UpdateChecker.isAllowedReleaseUrl(update.releaseUrl)) {
+                        dialog.dismiss()
+                        openInChromeWindow(Uri.parse(update.releaseUrl))
+                    }
+                }
+            } else {
+                updateBanner.visibility = View.GONE
+            }
+
+            updateCheckSubtitle.text = updateCheckSummary
+
+            val unrestricted = MaintenanceHelper.isBatteryOptimizationIgnored(this)
+            if (unrestricted) {
+                batteryStatusText.text = "Unrestricted"
+                batteryStatusText.setTextColor(Color.parseColor("#10B981"))
+                batteryIconChip.setBackgroundResource(R.drawable.bg_icon_chip_emerald)
+                batteryIcon.setColorFilter(Color.parseColor("#10B981"))
+            } else {
+                batteryStatusText.text = "Optimized · tap"
+                batteryStatusText.setTextColor(Color.parseColor("#F59E0B"))
+                batteryIconChip.setBackgroundResource(R.drawable.bg_icon_chip_amber)
+                batteryIcon.setColorFilter(Color.parseColor("#F59E0B"))
+            }
+        }
+
+        refreshDynamicCards()
+
         view.findViewById<View>(R.id.row_reload).setOnClickListener {
             dialog.dismiss()
             webView.reload()
@@ -445,6 +551,43 @@ class MainActivity : AppCompatActivity() {
         view.findViewById<View>(R.id.row_logs).setOnClickListener {
             dialog.dismiss()
             showLogsDialog()
+        }
+        view.findViewById<View>(R.id.tile_battery).setOnClickListener {
+            dialog.dismiss()
+            MaintenanceHelper.openBatteryOptimizationSettings(this)
+            Toast.makeText(
+                this,
+                "Set OpenCode to Unrestricted to prevent background stops",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+        view.findViewById<View>(R.id.tile_clear_cache).setOnClickListener {
+            dialog.dismiss()
+            val paths = RuntimePaths(this)
+            val preservePartial = !paths.rootfsReadyStamp.exists()
+            lifecycleScope.launch {
+                val freed = withContext(Dispatchers.IO) {
+                    MaintenanceHelper.clearSafeCaches(paths, preserveRootfsPartial = preservePartial)
+                }
+                val formatted = MaintenanceHelper.formatBytes(freed)
+                RuntimeStateHub.log("Cleared temporary apt/npm cache ($formatted freed).")
+                Toast.makeText(
+                    this@MainActivity,
+                    "Cleared cache · $formatted freed",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+        view.findViewById<View>(R.id.tile_repair).setOnClickListener {
+            dialog.dismiss()
+            showRepairConfirmDialog()
+        }
+        view.findViewById<View>(R.id.tile_check_updates).setOnClickListener {
+            checkForUpdatesAsync(userInitiated = true) {
+                if (dialog.isShowing) {
+                    refreshDynamicCards()
+                }
+            }
         }
         view.findViewById<View>(R.id.row_restart).setOnClickListener {
             dialog.dismiss()
@@ -462,12 +605,34 @@ class MainActivity : AppCompatActivity() {
 
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            setDimAmount(0.68f)
-            val width = (resources.displayMetrics.widthPixels * 0.88).toInt()
+            setDimAmount(0.72f)
+            val width = (resources.displayMetrics.widthPixels * 0.90).toInt()
             setLayout(width, WindowManager.LayoutParams.WRAP_CONTENT)
         }
         dialog.setCanceledOnTouchOutside(true)
         dialog.show()
+    }
+
+    private fun showRepairConfirmDialog() {
+        val dialog = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Repair Ubuntu Setup")
+            .setMessage(
+                "This safely repairs interrupted packages (dpkg/apt), checks required tools, and restarts OpenCode. Your /root/workspace files and chats will NOT be deleted."
+            )
+            .setNegativeButton(R.string.action_close, null)
+            .setPositiveButton("Repair Now") { _, _ ->
+                webViewLoadedUrl = null
+                RuntimeService.repair(this)
+            }
+            .create()
+        dialog.show()
+        dialog.window?.setBackgroundDrawable(
+            GradientDrawable().apply {
+                setColor(Color.parseColor("#0E141C"))
+                setStroke((1 * resources.displayMetrics.density).toInt(), Color.parseColor("#243244"))
+                cornerRadius = 20f * resources.displayMetrics.density
+            }
+        )
     }
 
     private fun showLogsDialog() {
