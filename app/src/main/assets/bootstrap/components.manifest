@@ -1,0 +1,18 @@
+# Format: id|version|label|kind|spec|approxMb
+# Kinds:
+#   apt     -> installs space-separated Debian packages via apt-get
+#   npm     -> installs npm package into /opt/opencode-runtime and symlinks bins
+#   custom  -> handled by named helper inside runtime-setup.sh (gh, node22, opencode)
+# To ship a new CLI or feature in a future app update, simply add a new line
+# or bump an existing component's version. Existing users will see the update
+# screen on next launch and only new/changed items will download and merge.
+core-certs|1|SSL certificates|apt|ca-certificates|1
+core-net|1|curl & GnuPG|apt|curl gnupg|4
+core-git|1|Git|apt|git|12
+core-python|1|Python 3|apt|python3|22
+core-pip|1|Python pip|apt|python3-pip|10
+core-shell|1|Shell & search tools|apt|bash jq ripgrep|6
+core-utils|1|SSH & archive tools|apt|openssh-client unzip xz-utils procps|8
+cli-gh|1|GitHub CLI (gh)|custom|gh|14
+cli-node|22|Node.js 22 LTS|custom|node22|38
+cli-opencode|1|OpenCode CLI|custom|opencode|45

@@ -68,7 +68,7 @@ object RootfsDownloader {
         asset: ReleaseAsset,
         destFile: File,
         isCancelled: () -> Boolean = { false },
-        onProgress: (percent: Int, downloadedMb: Long, totalMb: Long, resumed: Boolean) -> Unit
+        onProgress: (percent: Int, downloadedMb: Double, totalMb: Double, resumed: Boolean) -> Unit
     ) {
         destFile.parentFile?.mkdirs()
         val metaFile = metaFileFor(destFile)
@@ -91,7 +91,7 @@ object RootfsDownloader {
         if (existingBytes > 0L) {
             val existingSha = computeSha256(destFile, isCancelled)
             if (existingSha.equals(asset.sha256, ignoreCase = true)) {
-                val mb = existingBytes / (1024L * 1024L)
+                val mb = existingBytes / (1024.0 * 1024.0)
                 onProgress(100, mb, mb, true)
                 return
             }
@@ -130,7 +130,7 @@ object RootfsDownloader {
                     // Requested range is at or past end-of-file; verify existing file first.
                     val checkSha = computeSha256(destFile, isCancelled)
                     if (checkSha.equals(asset.sha256, ignoreCase = true)) {
-                        val mb = destFile.length() / (1024L * 1024L)
+                        val mb = destFile.length() / (1024.0 * 1024.0)
                         onProgress(100, mb, mb, true)
                         return
                     }
@@ -148,8 +148,8 @@ object RootfsDownloader {
                 val initPct = ((downloaded * 100L) / totalBytes).toInt().coerceIn(0, 99)
                 onProgress(
                     initPct,
-                    downloaded / (1024L * 1024L),
-                    totalBytes / (1024L * 1024L),
+                    downloaded / (1024.0 * 1024.0),
+                    totalBytes / (1024.0 * 1024.0),
                     resumed
                 )
             }
@@ -183,8 +183,8 @@ object RootfsDownloader {
                             lastReportedPct = pct
                             onProgress(
                                 pct,
-                                downloaded / (1024L * 1024L),
-                                if (totalBytes > 0L) totalBytes / (1024L * 1024L) else -1L,
+                                downloaded / (1024.0 * 1024.0),
+                                if (totalBytes > 0L) totalBytes / (1024.0 * 1024.0) else -1.0,
                                 resumed
                             )
                         }

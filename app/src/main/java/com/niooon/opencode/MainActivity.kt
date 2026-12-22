@@ -55,8 +55,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var floatingControl: FrameLayout
     private lateinit var floatingStatusDot: View
     private lateinit var floatingUpdateDot: View
+    private lateinit var setupModeBadge: TextView
     private lateinit var statusText: TextView
+    private lateinit var progressPercentText: TextView
     private lateinit var detailText: TextView
+    private lateinit var progressMbText: TextView
+    private lateinit var backgroundHintText: TextView
     private lateinit var progressBar: ProgressBar
     private lateinit var retryButton: Button
     private lateinit var toggleLogsButton: Button
@@ -109,8 +113,12 @@ class MainActivity : AppCompatActivity() {
         floatingControl = findViewById(R.id.floating_control)
         floatingStatusDot = findViewById(R.id.floating_status_dot)
         floatingUpdateDot = findViewById(R.id.floating_update_dot)
+        setupModeBadge = findViewById(R.id.setup_mode_badge)
         statusText = findViewById(R.id.status_text)
+        progressPercentText = findViewById(R.id.progress_percent_text)
         detailText = findViewById(R.id.detail_text)
+        progressMbText = findViewById(R.id.progress_mb_text)
+        backgroundHintText = findViewById(R.id.background_hint_text)
         progressBar = findViewById(R.id.progress_bar)
         retryButton = findViewById(R.id.retry_button)
         toggleLogsButton = findViewById(R.id.toggle_logs_button)
@@ -358,18 +366,49 @@ class MainActivity : AppCompatActivity() {
             }
 
             is RuntimeState.DownloadingRootfs -> {
-                showOverlay("Downloading Ubuntu 24.04 (arm64)", state.detail, indeterminate = false, progress = state.percent, showRetry = false)
+                val mbText = formatMbReadout(state.downloadedMb, state.totalMb, isEstimate = false)
+                showOverlay(
+                    title = "Downloading Ubuntu 24.04",
+                    detail = state.detail,
+                    indeterminate = state.totalMb <= 0.0,
+                    progress = state.percent,
+                    showRetry = false,
+                    badgeText = "DOWNLOAD",
+                    mbText = mbText,
+                    showBackgroundHint = true
+                )
                 setStatusDotColor("#38BDF8")
             }
 
             is RuntimeState.ExtractingRootfs -> {
-                showOverlay("Extracting Ubuntu filesystem", state.detail, indeterminate = false, progress = state.percent, showRetry = false)
+                showOverlay(
+                    title = "Extracting Ubuntu filesystem",
+                    detail = state.detail,
+                    indeterminate = false,
+                    progress = state.percent,
+                    showRetry = false,
+                    badgeText = "EXTRACTING",
+                    showBackgroundHint = true
+                )
                 setStatusDotColor("#38BDF8")
             }
 
             is RuntimeState.InstallingTools -> {
-                showOverlay("Setting up tools & OpenCode", state.detail, indeterminate = true, showRetry = false)
-                setStatusDotColor("#F59E0B")
+                val isDet = state.percent >= 0
+                val mbText = formatMbReadout(state.downloadedMb, state.totalMb, isEstimate = state.isEstimate)
+                val title = if (state.isDeltaUpdate) "Updating tools & features" else "Setting up tools & OpenCode"
+                val badge = if (state.isDeltaUpdate) "UPDATE" else "SETUP"
+                showOverlay(
+                    title = title,
+                    detail = state.detail,
+                    indeterminate = !isDet,
+                    progress = if (isDet) state.percent else 0,
+                    showRetry = false,
+                    badgeText = badge,
+                    mbText = mbText,
+                    showBackgroundHint = true
+                )
+                setStatusDotColor("#38BDF8")
             }
 
             is RuntimeState.StartingServer -> {
@@ -390,9 +429,28 @@ class MainActivity : AppCompatActivity() {
             }
 
             is RuntimeState.Error -> {
-                showOverlay(state.message, state.detail, indeterminate = false, progress = 0, showRetry = true)
+                showOverlay(
+                    title = state.message,
+                    detail = state.detail,
+                    indeterminate = false,
+                    progress = 0,
+                    showRetry = true,
+                    badgeText = "ERROR",
+                    showBackgroundHint = false
+                )
                 setStatusDotColor("#EF4444")
             }
+        }
+    }
+
+    private fun formatMbReadout(downloadedMb: Double, totalMb: Double, isEstimate: Boolean): String {
+        if (downloadedMb < 0.0 && totalMb <= 0.0) return ""
+        val done = downloadedMb.coerceAtLeast(0.0)
+        return if (totalMb > 0.0) {
+            val prefix = if (isEstimate) "~" else ""
+            String.format(java.util.Locale.US, "%.1f / %s%.1f MB", done, prefix, totalMb)
+        } else {
+            String.format(java.util.Locale.US, "%.1f MB", done)
         }
     }
 
@@ -401,16 +459,32 @@ class MainActivity : AppCompatActivity() {
         detail: String,
         indeterminate: Boolean,
         progress: Int = 0,
-        showRetry: Boolean
+        showRetry: Boolean,
+        badgeText: String = "SETUP",
+        mbText: String = "",
+        showBackgroundHint: Boolean = false
     ) {
         bootstrapOverlay.visibility = View.VISIBLE
         floatingControl.visibility = View.GONE
+        setupModeBadge.text = badgeText
         statusText.text = title
         detailText.text = detail
         progressBar.isIndeterminate = indeterminate
         if (!indeterminate) {
-            progressBar.progress = progress.coerceIn(0, 100)
+            val clamped = progress.coerceIn(0, 100)
+            progressBar.progress = clamped
+            progressPercentText.text = "$clamped%"
+            progressPercentText.visibility = View.VISIBLE
+        } else {
+            progressPercentText.visibility = View.GONE
         }
+        if (mbText.isNotEmpty()) {
+            progressMbText.text = mbText
+            progressMbText.visibility = View.VISIBLE
+        } else {
+            progressMbText.visibility = View.GONE
+        }
+        backgroundHintText.visibility = if (showBackgroundHint) View.VISIBLE else View.GONE
         retryButton.visibility = if (showRetry) View.VISIBLE else View.GONE
     }
 

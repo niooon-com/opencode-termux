@@ -7,6 +7,7 @@
 -keep class com.niooon.opencode.RuntimeService { *; }
 -keep class com.niooon.opencode.RootfsDownloader$ReleaseAsset { *; }
 -keep class com.niooon.opencode.UpdateChecker$Result$* { *; }
+-keep class com.niooon.opencode.ComponentManifest$* { *; }
 
 # Keep Apache Commons Compress classes and ignore optional codecs not bundled in APK
 -keep class org.apache.commons.compress.archivers.tar.** { *; }

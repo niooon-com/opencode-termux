@@ -10,9 +10,22 @@ import java.util.Locale
 sealed class RuntimeState {
     data object Idle : RuntimeState()
     data class Checking(val detail: String = "Checking environment...") : RuntimeState()
-    data class DownloadingRootfs(val percent: Int, val detail: String) : RuntimeState()
+    data class DownloadingRootfs(
+        val percent: Int,
+        val detail: String,
+        val downloadedMb: Double = -1.0,
+        val totalMb: Double = -1.0,
+        val resumed: Boolean = false
+    ) : RuntimeState()
     data class ExtractingRootfs(val percent: Int, val detail: String) : RuntimeState()
-    data class InstallingTools(val detail: String) : RuntimeState()
+    data class InstallingTools(
+        val detail: String,
+        val percent: Int = -1,
+        val downloadedMb: Double = -1.0,
+        val totalMb: Double = -1.0,
+        val isEstimate: Boolean = false,
+        val isDeltaUpdate: Boolean = false
+    ) : RuntimeState()
     data class StartingServer(val detail: String = "Starting OpenCode server...") : RuntimeState()
     data class Ready(val url: String = RuntimePaths.OPENCODE_URL, val restarts: Int = 0) : RuntimeState()
     data class Error(val message: String, val detail: String = "") : RuntimeState()
