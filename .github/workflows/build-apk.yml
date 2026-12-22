@@ -131,15 +131,16 @@ jobs:
       - name: Create or update GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
           APK_PATH="dist/opencode-mobile-${TAG}-arm64.apk"
           SUMS_PATH="dist/SHA256SUMS.txt"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$APK_PATH" "$SUMS_PATH" --clobber
+          if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK_PATH" "$SUMS_PATH" -R "$REPO" --clobber
           else
-            gh release create "$TAG" "$APK_PATH" "$SUMS_PATH" \
+            gh release create "$TAG" "$APK_PATH" "$SUMS_PATH" -R "$REPO" \
               --title "OpenCode Mobile ${TAG} (arm64)" \
               --generate-notes \
               --latest
